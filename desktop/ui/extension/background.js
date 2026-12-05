@@ -8,6 +8,8 @@
   const pausedDownloads = new Map();
   const tabContainers = new Map();
   const isolatingTabIds = new Set();
+  const sandboxTabs = new Map();
+  const sandboxSessions = new Map();
 
   async function isolateTab(tab) {
     if (!tab || tab.id === undefined || tab.incognito) return;
@@ -67,7 +69,53 @@
     }
   }
 
+  async function destroySandboxSession(sessionId) {
+    sandboxSessions.delete(sessionId);
+    try {
+      const cfg = await fetch("control_config.json").then((r) => r.json());
+      await fetch(`${cfg.control_url}/sandbox/destroy`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${cfg.token}`,
+          "Content-Type": "text/plain",
+        },
+        body: JSON.stringify({ session_id: sessionId }),
+      });
+    } catch (_) {
+      // Control server offline
+    }
+  }
+
+  async function openInCloudSandbox(rawUrl) {
+    const targetUrl = rawUrl && /^https?:\/\//i.test(rawUrl) ? rawUrl : "https://example.com";
+    const cfg = await fetch("control_config.json").then((r) => r.json());
+    const res = await fetch(`${cfg.control_url}/sandbox/create`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        "Content-Type": "text/plain",
+      },
+      body: JSON.stringify({ url: targetUrl }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const session = await res.json();
+    sandboxSessions.set(session.session_id, session);
+    if (api.tabs) {
+      const viewerUrl = `sandbox.html?session=${encodeURIComponent(session.session_id)}`;
+      const tab = await api.tabs.create({ url: viewerUrl });
+      if (tab && tab.id !== undefined) {
+        sandboxTabs.set(tab.id, session.session_id);
+      }
+    }
+    return session;
+  }
+
   async function purgeTabPartition(tabId) {
+    const sandboxId = sandboxTabs.get(tabId);
+    if (sandboxId) {
+      sandboxTabs.delete(tabId);
+      await destroySandboxSession(sandboxId);
+    }
     const entry = tabContainers.get(tabId);
     tabContainers.delete(tabId);
     if (!entry) return;
@@ -134,6 +182,8 @@
 
   async function shredBrowserState() {
     pausedDownloads.clear();
+    sandboxTabs.clear();
+    sandboxSessions.clear();
     if (api.downloads && api.downloads.erase) {
       await api.downloads.erase({}).catch(() => {});
     }
@@ -282,7 +332,40 @@
         updateBadge();
         return { ok: true };
       }
+      if (msg.type === "open_in_sandbox") {
+        const session = await openInCloudSandbox(msg.url);
+        return { ok: true, session };
+      }
+      if (msg.type === "get_sandbox_info") {
+        return sandboxSessions.get(msg.sessionId) || null;
+      }
+      if (msg.type === "sandbox_destroyed") {
+        sandboxSessions.delete(msg.sessionId);
+        for (const [tId, sId] of sandboxTabs.entries()) {
+          if (sId === msg.sessionId) sandboxTabs.delete(tId);
+        }
+        return { ok: true };
+      }
     });
+  }
+
+  if (api.contextMenus) {
+    try {
+      api.contextMenus.removeAll(() => {
+        api.contextMenus.create({
+          id: "open-in-cloud-sandbox",
+          title: "Open Link in Cloud Sandbox (Pro)",
+          contexts: ["link"],
+        });
+      });
+    } catch (_) {}
+    if (api.contextMenus.onClicked) {
+      api.contextMenus.onClicked.addListener((info) => {
+        if (info && info.menuItemId === "open-in-cloud-sandbox" && info.linkUrl) {
+          openInCloudSandbox(info.linkUrl).catch(() => {});
+        }
+      });
+    }
   }
 
   updateBadge();

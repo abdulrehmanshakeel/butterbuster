@@ -10,6 +10,7 @@ pub mod error;
 pub mod kill_switch;
 pub mod proxy;
 pub mod routing;
+pub mod sandbox;
 pub mod sanitizer;
 pub mod stats;
 pub mod vault;
@@ -37,6 +38,9 @@ pub use proxy::ProxyServer;
 pub use routing::{
     BridgeConfig, MultiHopConnector, PluggableTransport, RelayProtocol, RelayTarget,
     RoutingController, RoutingMode, RoutingModeKind, TlsSocks5RelayConnector,
+};
+pub use sandbox::{
+    docker_run_args, SandboxBackend, SandboxManager, SandboxMode, SandboxSessionInfo,
 };
 pub use sanitizer::{sanitize_url, sanitize_url_string, SanitizeResult};
 pub use stats::{RuntimeCounters, RuntimeStats};

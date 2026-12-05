@@ -18,6 +18,7 @@ use crate::proxy::ProxyServer;
 use crate::routing::{
     BridgeConfig, PluggableTransport, RoutingController, RoutingMode, RoutingModeKind,
 };
+use crate::sandbox::{SandboxManager, SandboxMode, SandboxSessionInfo};
 use crate::sanitizer::{sanitize_url, SanitizeResult};
 use crate::stats::{RuntimeCounters, RuntimeStats};
 use crate::vault::{open_vault, seal_vault};
@@ -35,6 +36,7 @@ pub struct ButterBusterEngine {
     settings: RwLock<RuntimeSettings>,
     vault_path: RwLock<Option<PathBuf>>,
     update_transport: RwLock<Option<Arc<dyn UpdateTransport>>>,
+    sandbox: Arc<SandboxManager>,
     shred_epoch: AtomicU64,
 }
 
@@ -88,6 +90,7 @@ impl ButterBusterEngine {
             settings: RwLock::new(RuntimeSettings::default()),
             vault_path: RwLock::new(None),
             update_transport: RwLock::new(None),
+            sandbox: Arc::new(SandboxManager::default()),
             shred_epoch: AtomicU64::new(0),
         }
     }
@@ -124,13 +127,14 @@ impl ButterBusterEngine {
         self.routing.rotate_circuit()
     }
 
-    /// Shreds all RAM-resident session state (DNS cache, auth token/code, recent blocks, Tor state, byte counters).
+    /// Shreds all RAM-resident session state (DNS cache, auth token/code, recent blocks, sandboxes, Tor state, byte counters).
     pub fn shred_state(&self) {
         self.dns_cache.clear();
         self.auth.clear();
         self.blocker.clear_recent();
         self.counters.reset_bytes();
         self.routing.shred_state();
+        self.sandbox.destroy_all();
         self.shred_epoch.fetch_add(1, Ordering::Release);
     }
 
@@ -320,6 +324,24 @@ impl ButterBusterEngine {
 
     pub fn blocklist_domain_count(&self) -> usize {
         self.blocker.domain_count()
+    }
+
+    pub async fn create_sandbox(
+        &self,
+        raw_url: &str,
+        mode: SandboxMode,
+    ) -> Result<SandboxSessionInfo, CoreError> {
+        self.sandbox
+            .create_session(raw_url, mode, &self.kill_switch, &self.blocker)
+            .await
+    }
+
+    pub fn destroy_sandbox(&self, session_id: &str) -> bool {
+        self.sandbox.destroy_session(session_id)
+    }
+
+    pub fn list_sandboxes(&self) -> Vec<SandboxSessionInfo> {
+        self.sandbox.list_sessions()
     }
 
     pub fn stats(&self) -> RuntimeStats {

@@ -353,3 +353,75 @@ async fn control_api_handles_vault_settings_and_blocklist_update() {
     let _ = std::fs::remove_file(&tmp_vault);
     ctrl.shutdown().await;
 }
+
+#[tokio::test]
+async fn control_api_creates_lists_and_destroys_cloud_sandbox() {
+    let engine = build_test_engine();
+    let ctrl = ControlServer::start("127.0.0.1:0".parse().unwrap(), Arc::clone(&engine))
+        .await
+        .unwrap();
+    let tok = ctrl.bearer_token().to_string();
+
+    async fn send_http(
+        addr: SocketAddr,
+        tok: &str,
+        method: &str,
+        path: &str,
+        body: &str,
+    ) -> String {
+        let mut s = TcpStream::connect(addr).await.unwrap();
+        let req = format!(
+            "{method} {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {tok}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        s.write_all(req.as_bytes()).await.unwrap();
+        let mut buf = Vec::new();
+        s.read_to_end(&mut buf).await.unwrap();
+        String::from_utf8_lossy(&buf).to_string()
+    }
+
+    let create = send_http(
+        ctrl.local_addr(),
+        &tok,
+        "POST",
+        "/sandbox/create",
+        r#"{"url":"https://untrusted.example/article","mode":"mock"}"#,
+    )
+    .await;
+    assert!(create.starts_with("HTTP/1.1 200"), "{create}");
+    assert!(create.contains("\"backend\":\"mock\""));
+    assert!(create.contains("\"ws_url\":\"ws://127.0.0.1:"));
+
+    let listed = send_http(ctrl.local_addr(), &tok, "GET", "/sandbox/list", "").await;
+    let id = engine.list_sandboxes()[0].session_id.clone();
+    assert!(
+        listed.contains(&format!("\"session_id\":\"{id}\"")),
+        "{listed}"
+    );
+    let destroy = send_http(
+        ctrl.local_addr(),
+        &tok,
+        "POST",
+        "/sandbox/destroy",
+        &format!("{{\"session_id\":\"{id}\"}}"),
+    )
+    .await;
+    assert!(destroy.contains("\"destroyed\":true"), "{destroy}");
+    assert!(engine.list_sandboxes().is_empty());
+
+    // Shred Session also wipes active sandboxes
+    let create2 = send_http(
+        ctrl.local_addr(),
+        &tok,
+        "POST",
+        "/sandbox/create",
+        r#"{"url":"https://second.example","mode":"mock"}"#,
+    )
+    .await;
+    assert!(create2.starts_with("HTTP/1.1 200"));
+    assert_eq!(engine.list_sandboxes().len(), 1);
+    let _ = send_http(ctrl.local_addr(), &tok, "POST", "/shred", "").await;
+    assert!(engine.list_sandboxes().is_empty());
+
+    ctrl.shutdown().await;
+}

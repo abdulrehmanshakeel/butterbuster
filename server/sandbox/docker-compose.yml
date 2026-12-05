@@ -1,0 +1,23 @@
+services:
+  sandbox-template:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: butterbuster-sandbox:latest
+    read_only: true
+    user: "10001:10001"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: "1.0"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+      - /dev/shm:rw,noexec,nosuid,size=128m
+    environment:
+      BB_SANDBOX_TOKEN: "${BB_SANDBOX_TOKEN:-dev-token-override}"
+      BB_TARGET_URL: "${BB_TARGET_URL:-about:blank}"
+    ports:
+      - "127.0.0.1:8080:8080"

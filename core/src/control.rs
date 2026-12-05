@@ -359,6 +359,59 @@ async fn handle_control_conn(
                 }
             }
         }
+        ("POST", "/sandbox/create") => {
+            let raw_url = json_get_string(body, "url").unwrap_or_default();
+            let mode = match json_get_string(body, "mode") {
+                Some(m) => match crate::sandbox::SandboxMode::parse(&m) {
+                    Ok(parsed) => parsed,
+                    Err(_) => {
+                        write_json(
+                            &mut stream,
+                            "400 Bad Request",
+                            r#"{"error":"invalid_sandbox_mode"}"#,
+                            cors_origin,
+                        )
+                        .await;
+                        return Ok(());
+                    }
+                },
+                None => crate::sandbox::SandboxMode::Auto,
+            };
+            match engine.create_sandbox(raw_url.trim(), mode).await {
+                Ok(info) => {
+                    let json = render_sandbox_json(&info);
+                    write_json(&mut stream, "200 OK", &json, cors_origin).await;
+                }
+                Err(_) => {
+                    write_json(
+                        &mut stream,
+                        "400 Bad Request",
+                        r#"{"error":"sandbox_create_failed"}"#,
+                        cors_origin,
+                    )
+                    .await;
+                }
+            }
+        }
+        ("POST", "/sandbox/destroy") => {
+            let id = json_get_string(body, "session_id").unwrap_or_default();
+            let destroyed = engine.destroy_sandbox(id.trim());
+            let json = format!("{{\"destroyed\":{destroyed}}}");
+            write_json(&mut stream, "200 OK", &json, cors_origin).await;
+        }
+        ("GET", "/sandbox/list") => {
+            let sessions = engine.list_sandboxes();
+            let mut arr = String::from("[");
+            for (idx, info) in sessions.iter().enumerate() {
+                if idx > 0 {
+                    arr.push(',');
+                }
+                arr.push_str(&render_sandbox_json(info));
+            }
+            arr.push(']');
+            let json = format!("{{\"sessions\":{arr}}}");
+            write_json(&mut stream, "200 OK", &json, cors_origin).await;
+        }
         _ => {
             write_json(
                 &mut stream,
@@ -469,7 +522,7 @@ fn render_settings_json(s: &RuntimeSettings, blocklist_domains: usize) -> String
     )
 }
 
-fn escape_json_str(raw: &str) -> String {
+pub(crate) fn escape_json_str(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for ch in raw.chars() {
         match ch {
@@ -483,7 +536,7 @@ fn escape_json_str(raw: &str) -> String {
     out
 }
 
-fn json_get_string(body: &str, key: &str) -> Option<String> {
+pub(crate) fn json_get_string(body: &str, key: &str) -> Option<String> {
     let pat = format!("\"{key}\"");
     let pos = body.find(&pat)?;
     let after_key = body[pos + pat.len()..].trim_start();
@@ -526,7 +579,7 @@ fn json_get_bool(body: &str, key: &str) -> Option<bool> {
     }
 }
 
-fn encode_base64(bytes: &[u8]) -> String {
+pub(crate) fn encode_base64(bytes: &[u8]) -> String {
     const TBL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
@@ -615,7 +668,7 @@ fn parse_mode_body(body: &str) -> Result<RoutingMode, CoreError> {
     ))
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
     }
@@ -633,6 +686,16 @@ fn allowed_cors_origin(origin: Option<&str>) -> Option<&str> {
     } else {
         None
     }
+}
+
+fn render_sandbox_json(info: &crate::sandbox::SandboxSessionInfo) -> String {
+    format!(
+        "{{\"session_id\":\"{}\",\"url\":\"{}\",\"ws_url\":\"{}\",\"backend\":\"{}\"}}",
+        escape_json_str(&info.session_id),
+        escape_json_str(&info.url),
+        escape_json_str(&info.ws_url),
+        info.backend.as_str()
+    )
 }
 
 fn render_recent_json(entries: &[(String, crate::blocker::BlockCategory)]) -> String {

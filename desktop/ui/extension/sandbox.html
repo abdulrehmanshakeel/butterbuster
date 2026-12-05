@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Cloud Isolated Tab — ButterBuster</title>
+  <link rel="stylesheet" href="popup.css">
+  <style>
+    body.sandbox-page { width: 100%; max-width: 1120px; margin: 16px auto; padding: 14px; }
+    .sbx-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .sbx-bar input { flex: 1; min-width: 240px; }
+    .sbx-stage {
+      background: #070C16;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px;
+      text-align: center;
+    }
+    #sbx-frame {
+      width: 100%;
+      max-height: 74vh;
+      object-fit: contain;
+      border-radius: 6px;
+      cursor: crosshair;
+      background: var(--navy);
+      display: block;
+    }
+    .sbx-meta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+  </style>
+</head>
+<body class="sandbox-page">
+  <header class="top">
+    <div class="brand">
+      <img src="logo.svg" alt="" width="24" height="24">
+      <div>
+        <h1>Cloud Isolated Tab</h1>
+        <span id="sbx-backend" class="pill safe">Connecting…</span>
+      </div>
+    </div>
+    <button id="sbx-destroy" class="btn alert" style="flex:0 0 auto;padding:7px 14px;">Destroy Sandbox</button>
+  </header>
+
+  <section class="card">
+    <form id="sbx-nav-form" class="sbx-bar">
+      <input id="sbx-url" type="url" placeholder="https://example.com" required>
+      <button type="submit" class="btn gold" style="flex:0 0 auto;padding:7px 14px;">Navigate</button>
+    </form>
+    <div class="sbx-meta">
+      <span class="mono" id="sbx-id">session: —</span>
+      <span class="sub" id="sbx-status">Waiting for stream…</span>
+    </div>
+  </section>
+
+  <main class="sbx-stage">
+    <img id="sbx-frame" alt="Isolated Remote Sandbox Viewport">
+  </main>
+
+  <script src="sandbox.js"></script>
+</body>
+</html>

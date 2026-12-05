@@ -19,6 +19,8 @@ const VAULT_HTML: &str = include_str!("../ui/extension/vault.html");
 const VAULT_JS: &str = include_str!("../ui/extension/vault.js");
 const OPTIONS_HTML: &str = include_str!("../ui/extension/options.html");
 const OPTIONS_JS: &str = include_str!("../ui/extension/options.js");
+const SANDBOX_HTML: &str = include_str!("../ui/extension/sandbox.html");
+const SANDBOX_JS: &str = include_str!("../ui/extension/sandbox.js");
 const BRAND_LOGO_SVG: &str = include_str!("../../assets/branding/butterbuster-logo.svg");
 
 /// Total byte size of all embedded ButterBuster Desktop UI & hardening assets.
@@ -33,6 +35,8 @@ pub fn ui_bundle_size_bytes() -> usize {
         + VAULT_JS.len()
         + OPTIONS_HTML.len()
         + OPTIONS_JS.len()
+        + SANDBOX_HTML.len()
+        + SANDBOX_JS.len()
         + BRAND_LOGO_SVG.len()
         + PRIVACY_SHIELD_JS.len()
         + EXTENSION_MANIFEST.len()
@@ -152,6 +156,8 @@ impl EphemeralProfile {
         fs::write(ext_dir.join("vault.js"), VAULT_JS)?;
         fs::write(ext_dir.join("options.html"), OPTIONS_HTML)?;
         fs::write(ext_dir.join("options.js"), OPTIONS_JS)?;
+        fs::write(ext_dir.join("sandbox.html"), SANDBOX_HTML)?;
+        fs::write(ext_dir.join("sandbox.js"), SANDBOX_JS)?;
         // Single sources of truth from assets/ and core/
         fs::write(ext_dir.join("logo.svg"), BRAND_LOGO_SVG)?;
         fs::write(ext_dir.join("privacy_shield.js"), PRIVACY_SHIELD_JS)?;
@@ -202,7 +208,7 @@ const EXTENSION_MANIFEST: &str = r#"{
       "id": "shield@butterbuster.local"
     }
   },
-  "permissions": ["tabs", "downloads", "contextualIdentities", "cookies", "browsingData"],
+  "permissions": ["tabs", "downloads", "contextualIdentities", "cookies", "browsingData", "contextMenus"],
   "host_permissions": ["http://127.0.0.1/*"],
   "action": {
     "default_title": "ButterShield",
@@ -443,7 +449,20 @@ mod tests {
             assert!(manifest.contains(r#""contextualIdentities""#));
             assert!(manifest.contains(r#""cookies""#));
             assert!(manifest.contains(r#""browsingData""#));
+            assert!(manifest.contains(r#""contextMenus""#));
             assert!(manifest.contains("Ctrl+Shift+Delete"));
+
+            assert!(profile_path
+                .join("extensions/shield@butterbuster.local/sandbox.html")
+                .is_file());
+            assert!(profile_path
+                .join("extensions/shield@butterbuster.local/sandbox.js")
+                .is_file());
+            let bg = fs::read_to_string(
+                profile_path.join("extensions/shield@butterbuster.local/background.js"),
+            )
+            .unwrap();
+            assert!(bg.contains("Open Link in Cloud Sandbox (Pro)"));
 
             let chrome = fs::read_to_string(profile_path.join("chrome/userChrome.css")).unwrap();
             assert!(chrome.contains("#0B1220"));

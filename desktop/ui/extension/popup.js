@@ -175,6 +175,19 @@
     await refreshDownloads();
   });
 
+  document.getElementById("open-sandbox").addEventListener("click", async () => {
+    if (!api || !api.runtime || !api.tabs) return;
+    try {
+      const tabs = await api.tabs.query({ active: true, currentWindow: true });
+      const activeUrl = (tabs && tabs[0] && tabs[0].url) || "";
+      const targetUrl = /^https?:\/\//i.test(activeUrl) ? activeUrl : "https://example.com";
+      await api.runtime.sendMessage({ type: "open_in_sandbox", url: targetUrl });
+      window.close();
+    } catch (_) {
+      setMsg("Sandbox launch failed");
+    }
+  });
+
   document.getElementById("open-vault").addEventListener("click", () => {
     if (api && api.tabs) api.tabs.create({ url: "vault.html" });
   });

@@ -209,6 +209,45 @@ async fn desktop_session_routes_via_core_blocks_trackers_and_cleans_up_on_shutdo
     assert!(bg_js.contains("browsingData.remove"));
     assert!(bg_js.contains("serviceWorkers: true"));
     assert!(bg_js.contains("indexedDB: true"));
+    assert!(bg_js.contains("Open Link in Cloud Sandbox (Pro)"));
+    assert!(bg_js.contains("/sandbox/create"));
+    assert!(bg_js.contains("/sandbox/destroy"));
+    assert!(profile_path
+        .join("extensions/shield@butterbuster.local/sandbox.html")
+        .is_file());
+    assert!(profile_path
+        .join("extensions/shield@butterbuster.local/sandbox.js")
+        .is_file());
+
+    // 4b. Cloud Sandbox create -> list -> destroy through DesktopSession ControlServer
+    {
+        let mut sbx_create = TcpStream::connect(ctrl_addr).await.unwrap();
+        let body = r#"{"url":"https://untrusted.butterbuster.test/page","mode":"mock"}"#;
+        let creq = format!(
+            "POST /sandbox/create HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        sbx_create.write_all(creq.as_bytes()).await.unwrap();
+        let mut resp = Vec::new();
+        sbx_create.read_to_end(&mut resp).await.unwrap();
+        let txt = String::from_utf8_lossy(&resp);
+        assert!(txt.starts_with("HTTP/1.1 200"), "{txt}");
+        assert!(txt.contains("\"backend\":\"mock\""));
+        assert_eq!(engine.list_sandboxes().len(), 1);
+        let sid = engine.list_sandboxes()[0].session_id.clone();
+
+        let mut sbx_del = TcpStream::connect(ctrl_addr).await.unwrap();
+        let dbody = format!("{{\"session_id\":\"{sid}\"}}");
+        let dreq = format!(
+            "POST /sandbox/destroy HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n{dbody}",
+            dbody.len()
+        );
+        sbx_del.write_all(dreq.as_bytes()).await.unwrap();
+        let mut dresp = Vec::new();
+        sbx_del.read_to_end(&mut dresp).await.unwrap();
+        assert!(String::from_utf8_lossy(&dresp).contains("\"destroyed\":true"));
+        assert!(engine.list_sandboxes().is_empty());
+    }
 
     // shred_and_relaunch wipes old profile + RAM state and creates a fresh profile
     let mut session = session;
@@ -236,6 +275,7 @@ async fn desktop_session_routes_via_core_blocks_trackers_and_cleans_up_on_shutdo
         "ui/extension/popup.js",
         "ui/extension/options.js",
         "ui/extension/background.js",
+        "ui/extension/sandbox.js",
     ] {
         let content = std::fs::read_to_string(path).unwrap();
         assert!(!content.contains("crypto.subtle"));
