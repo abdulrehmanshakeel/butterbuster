@@ -12,73 +12,158 @@ env:
 
 jobs:
   rust-core:
-    name: Rust Core (core/)
+    name: Rust Core & Security Suite (core/)
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check if core/Cargo.toml exists
-        id: core_check
-        run: |
-          if [ -f "core/Cargo.toml" ]; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "core/Cargo.toml not found yet; Rust checks will run once Phase 1 initializes core/."
-          fi
-
       - name: Install Rust toolchain
-        if: steps.core_check.outputs.exists == 'true'
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
 
       - name: Rust cache
-        if: steps.core_check.outputs.exists == 'true'
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
 
       - name: Check formatting (cargo fmt)
-        if: steps.core_check.outputs.exists == 'true'
         working-directory: core
         run: cargo fmt --check
 
-      - name: Lint (cargo clippy)
-        if: steps.core_check.outputs.exists == 'true'
+      - name: Lint workspace (cargo clippy)
         working-directory: core
-        run: cargo clippy -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Run unit tests (cargo test)
-        if: steps.core_check.outputs.exists == 'true'
+      - name: Run unit, integration & security regression tests
         working-directory: core
-        run: cargo test
+        run: cargo test --workspace
 
-      - name: Build release (core/)
-        if: steps.core_check.outputs.exists == 'true'
+      - name: Build release workspace (core/)
         working-directory: core
-        run: cargo build --release
+        run: cargo build --workspace --release
 
-      - name: Release binary size report (core/)
-        if: steps.core_check.outputs.exists == 'true'
+      - name: Release binary size report & budget gate (core/ <= 5 MB)
         working-directory: core
         run: |
+          MAX_CORE_BYTES=5242880
           echo "## Core Release Binary Size Report" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "| Artifact | Size (bytes) | Size (human) |" >> "$GITHUB_STEP_SUMMARY"
-          echo "|---|---:|---:|" >> "$GITHUB_STEP_SUMMARY"
-          echo "=== Core Release Artifact Sizes ==="
+          echo "| Artifact | Size (bytes) | Budget (bytes) | Status |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---:|---:|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "=== Core Release Artifact Sizes (budget: ${MAX_CORE_BYTES} bytes) ==="
           found=0
+          failed=0
           while IFS= read -r -d '' file; do
             found=1
             name=$(basename "$file")
             bytes=$(stat -c%s "$file")
-            human=$(ls -lh "$file" | awk '{print $5}')
-            printf "%-40s %12s bytes (%s)\n" "$name" "$bytes" "$human"
-            echo "| \`$name\` | $bytes | $human |" >> "$GITHUB_STEP_SUMMARY"
+            status="PASS"
+            if [ "$bytes" -gt "$MAX_CORE_BYTES" ]; then
+              status="FAIL (over budget)"
+              failed=1
+            fi
+            printf "%-40s %12s bytes [%s]\n" "$name" "$bytes" "$status"
+            echo "| \`$name\` | $bytes | $MAX_CORE_BYTES | $status |" >> "$GITHUB_STEP_SUMMARY"
           done < <(find target/release -maxdepth 1 -type f ! -name '*.d' ! -name '*.pdb' -print0 | sort -z)
           if [ "$found" -eq 0 ]; then
-            echo "No top-level release artifacts found in core/target/release/."
+            echo "ERROR: No release artifacts found in core/target/release/."
+            exit 1
           fi
+          if [ "$failed" -ne 0 ]; then
+            echo "ERROR: Core release binary exceeded 5 MB binary size budget."
+            exit 1
+          fi
+
+  sandbox-and-ui-checks:
+    name: Sandbox Agent & Shared UI Asset Checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Syntax check sandbox agent (Python stdlib)
+        run: python3 -m py_compile server/sandbox/sandbox_agent.py
+
+      - name: Syntax check desktop extension JS
+        run: |
+          for f in desktop/ui/extension/*.js assets/js/privacy_shield.js; do
+            echo "Checking $f"
+            node --check "$f"
+          done
+
+      - name: Enforce desktop/ UI & shared script bundle < 100 KB
+        run: |
+          MAX_UI_BYTES=102400
+          total=0
+          for f in \
+            desktop/ui/chrome/userChrome.css \
+            desktop/ui/chrome/userContent.css \
+            desktop/ui/extension/*.html \
+            desktop/ui/extension/*.css \
+            desktop/ui/extension/*.js \
+            assets/branding/butterbuster-logo.svg \
+            assets/js/privacy_shield.js; do
+            b=$(stat -c%s "$f")
+            total=$((total + b))
+          done
+          echo "UI + privacy_shield bundle total: ${total} bytes (budget: ${MAX_UI_BYTES})"
+          if [ "$total" -gt "$MAX_UI_BYTES" ]; then
+            echo "ERROR: Embedded UI bundle exceeded 100 KB budget."
+            exit 1
+          fi
+
+  rust-desktop:
+    name: Rust Desktop Shell (desktop/ on Windows)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      - name: Check formatting (cargo fmt)
+        working-directory: desktop
+        run: cargo fmt --check
+
+      - name: Lint desktop crate (cargo clippy)
+        working-directory: desktop
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run desktop unit, lifecycle & security regression tests
+        working-directory: desktop
+        run: cargo test
+
+      - name: Build release (desktop/)
+        working-directory: desktop
+        run: cargo build --release
+
+      - name: Release binary size report & budget gate (desktop/ <= 5 MB)
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $maxBytes = 5242880
+          $exe = Get-Item "target/release/butterbuster-desktop.exe"
+          $bytes = $exe.Length
+          Write-Host "butterbuster-desktop.exe: $bytes bytes (budget: $maxBytes bytes)"
+          "## Desktop Release Binary Size Report" >> $env:GITHUB_STEP_SUMMARY
+          "" >> $env:GITHUB_STEP_SUMMARY
+          "| Artifact | Size (bytes) | Budget (bytes) |" >> $env:GITHUB_STEP_SUMMARY
+          "|---|---:|---:|" >> $env:GITHUB_STEP_SUMMARY
+          "| ``butterbuster-desktop.exe`` | $bytes | $maxBytes |" >> $env:GITHUB_STEP_SUMMARY
+          if ($bytes -gt $maxBytes) {
+            Write-Error "butterbuster-desktop.exe exceeded 5 MB budget ($bytes > $maxBytes)"
+            exit 1
+          }

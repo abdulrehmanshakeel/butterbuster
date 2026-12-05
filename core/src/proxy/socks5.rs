@@ -152,6 +152,10 @@ pub async fn handle(
             send_reply(&mut client, REP_NOT_ALLOWED).await;
             return Err(CoreError::BlockedDomain(cat));
         }
+        Err(CoreError::UnsupportedCommand(msg)) => {
+            send_reply(&mut client, REP_NOT_ALLOWED).await;
+            return Err(CoreError::UnsupportedCommand(msg));
+        }
         Err(CoreError::DnsFailed(_)) => {
             send_reply(&mut client, REP_HOST_UNREACHABLE).await;
             return Err(CoreError::DnsFailed("SOCKS5 DoH lookup failed"));

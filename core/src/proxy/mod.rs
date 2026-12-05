@@ -254,6 +254,11 @@ pub(crate) async fn connect_via_resolver(
     connect_timeout: Duration,
 ) -> Result<BoxedStream, CoreError> {
     kill_switch.check()?;
+    if port == 53 {
+        return Err(CoreError::UnsupportedCommand(
+            "plaintext TCP/UDP port 53 DNS is blocked",
+        ));
+    }
     if let Some(category) = blocker.check(host) {
         return Err(CoreError::BlockedDomain(category));
     }

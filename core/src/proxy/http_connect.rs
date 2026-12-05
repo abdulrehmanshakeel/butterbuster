@@ -84,6 +84,10 @@ pub async fn handle(
             write_http_error(&mut client, "403 Forbidden", "Blocked by ButterBuster").await;
             return Err(CoreError::BlockedDomain(cat));
         }
+        Err(CoreError::UnsupportedCommand(msg)) => {
+            write_http_error(&mut client, "403 Forbidden", msg).await;
+            return Err(CoreError::UnsupportedCommand(msg));
+        }
         Err(err) => {
             write_http_error(&mut client, "502 Bad Gateway", "Upstream connection failed").await;
             return Err(err);
