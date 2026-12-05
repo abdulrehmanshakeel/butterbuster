@@ -4,6 +4,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+use crate::blocker::DomainBlocker;
 use crate::dns::DnsResolver;
 use crate::error::CoreError;
 use crate::kill_switch::KillSwitch;
@@ -32,6 +33,7 @@ pub async fn handle(
     mut client: TcpStream,
     resolver: &dyn DnsResolver,
     kill_switch: &KillSwitch,
+    blocker: &DomainBlocker,
     connect_timeout: Duration,
 ) -> Result<(), CoreError> {
     // 1. Greeting: VER | NMETHODS | METHODS...
@@ -109,7 +111,15 @@ pub async fn handle(
             let port = read_port(&mut client).await?;
             let domain = std::str::from_utf8(&domain_bytes)
                 .map_err(|_| CoreError::InvalidProxyRequest("non-UTF-8 SOCKS5 domain"))?;
-            connect_via_resolver(resolver, kill_switch, domain, port, connect_timeout).await
+            connect_via_resolver(
+                resolver,
+                kill_switch,
+                blocker,
+                domain,
+                port,
+                connect_timeout,
+            )
+            .await
         }
         _ => {
             send_reply(&mut client, REP_ATYP_NOT_SUPPORTED).await;
@@ -122,6 +132,10 @@ pub async fn handle(
         Err(CoreError::KillSwitchEngaged) => {
             send_reply(&mut client, REP_NOT_ALLOWED).await;
             return Err(CoreError::KillSwitchEngaged);
+        }
+        Err(CoreError::BlockedDomain(cat)) => {
+            send_reply(&mut client, REP_NOT_ALLOWED).await;
+            return Err(CoreError::BlockedDomain(cat));
         }
         Err(CoreError::DnsFailed(_)) => {
             send_reply(&mut client, REP_HOST_UNREACHABLE).await;

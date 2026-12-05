@@ -9,6 +9,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
+use crate::blocker::DomainBlocker;
 use crate::config::ProxyConfig;
 use crate::dns::cache::DnsCache;
 use crate::dns::{DnsResolver, DohResolver};
@@ -20,14 +21,16 @@ pub struct ProxyServer {
     local_addr: SocketAddr,
     kill_switch: Arc<KillSwitch>,
     dns_cache: Arc<DnsCache>,
+    blocker: Arc<DomainBlocker>,
     task: JoinHandle<()>,
 }
 
 impl ProxyServer {
-    /// Starts the proxy server using the configured `rustls` DoH provider.
+    /// Starts the proxy server using the configured `rustls` DoH provider and starter blocklist.
     pub async fn start(config: ProxyConfig) -> Result<Self, CoreError> {
         let kill_switch = Arc::new(KillSwitch::new());
         let dns_cache = Arc::new(DnsCache::new(config.max_cache_entries));
+        let blocker = Arc::new(DomainBlocker::starter()?);
         let resolver = Arc::new(DohResolver::new(
             config.doh_endpoints.clone(),
             config.doh_timeout,
@@ -35,29 +38,55 @@ impl ProxyServer {
             Arc::clone(&dns_cache),
             Arc::clone(&kill_switch),
         ));
-        Self::start_with_components(config, resolver, dns_cache, kill_switch).await
+        Self::start_with_all(config, resolver, dns_cache, kill_switch, blocker).await
     }
 
-    /// Starts the proxy server with caller-supplied resolver, cache, and kill switch.
+    /// Starts the proxy server with caller-supplied resolver, cache, and kill switch (empty blocker).
     pub async fn start_with_components(
         config: ProxyConfig,
         resolver: Arc<dyn DnsResolver>,
         dns_cache: Arc<DnsCache>,
         kill_switch: Arc<KillSwitch>,
     ) -> Result<Self, CoreError> {
+        Self::start_with_all(
+            config,
+            resolver,
+            dns_cache,
+            kill_switch,
+            Arc::new(DomainBlocker::empty()),
+        )
+        .await
+    }
+
+    /// Starts the proxy server with caller-supplied resolver, cache, kill switch, and domain blocker.
+    pub async fn start_with_all(
+        config: ProxyConfig,
+        resolver: Arc<dyn DnsResolver>,
+        dns_cache: Arc<DnsCache>,
+        kill_switch: Arc<KillSwitch>,
+        blocker: Arc<DomainBlocker>,
+    ) -> Result<Self, CoreError> {
         let listener = TcpListener::bind(config.listen_addr).await?;
         let local_addr = listener.local_addr()?;
 
         let ks = Arc::clone(&kill_switch);
+        let blk = Arc::clone(&blocker);
         let connect_timeout = config.connect_timeout;
 
         let task = tokio::spawn(async move {
             while let Ok((stream, _peer)) = listener.accept().await {
                 let res = Arc::clone(&resolver);
                 let ks_conn = Arc::clone(&ks);
+                let blk_conn = Arc::clone(&blk);
                 tokio::spawn(async move {
-                    let _ =
-                        dispatch_connection(stream, res.as_ref(), &ks_conn, connect_timeout).await;
+                    let _ = dispatch_connection(
+                        stream,
+                        res.as_ref(),
+                        &ks_conn,
+                        &blk_conn,
+                        connect_timeout,
+                    )
+                    .await;
                 });
             }
         });
@@ -66,6 +95,7 @@ impl ProxyServer {
             local_addr,
             kill_switch,
             dns_cache,
+            blocker,
             task,
         })
     }
@@ -85,6 +115,11 @@ impl ProxyServer {
         &self.dns_cache
     }
 
+    /// Shared domain blocker.
+    pub fn blocker(&self) -> &Arc<DomainBlocker> {
+        &self.blocker
+    }
+
     /// Signals shutdown, clears the in-memory DNS cache, and aborts the accept loop.
     pub async fn shutdown(self) {
         self.task.abort();
@@ -102,6 +137,7 @@ async fn dispatch_connection(
     stream: TcpStream,
     resolver: &dyn DnsResolver,
     kill_switch: &KillSwitch,
+    blocker: &DomainBlocker,
     connect_timeout: Duration,
 ) -> Result<(), CoreError> {
     let mut first = [0u8; 1];
@@ -110,9 +146,9 @@ async fn dispatch_connection(
         return Ok(());
     }
     if first[0] == 0x05 {
-        socks5::handle(stream, resolver, kill_switch, connect_timeout).await
+        socks5::handle(stream, resolver, kill_switch, blocker, connect_timeout).await
     } else {
-        http_connect::handle(stream, resolver, kill_switch, connect_timeout).await
+        http_connect::handle(stream, resolver, kill_switch, blocker, connect_timeout).await
     }
 }
 
@@ -120,11 +156,15 @@ async fn dispatch_connection(
 pub(crate) async fn connect_via_resolver(
     resolver: &dyn DnsResolver,
     kill_switch: &KillSwitch,
+    blocker: &DomainBlocker,
     host: &str,
     port: u16,
     connect_timeout: Duration,
 ) -> Result<TcpStream, CoreError> {
     kill_switch.check()?;
+    if let Some(category) = blocker.check(host) {
+        return Err(CoreError::BlockedDomain(category));
+    }
     let addrs = resolver.resolve_host(host, port).await?;
     connect_addr_list(&addrs, connect_timeout).await
 }

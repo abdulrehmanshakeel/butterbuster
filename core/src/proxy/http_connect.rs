@@ -4,6 +4,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 
+use crate::blocker::DomainBlocker;
 use crate::dns::DnsResolver;
 use crate::error::CoreError;
 use crate::kill_switch::KillSwitch;
@@ -17,6 +18,7 @@ pub async fn handle(
     mut client: TcpStream,
     resolver: &dyn DnsResolver,
     kill_switch: &KillSwitch,
+    blocker: &DomainBlocker,
     connect_timeout: Duration,
 ) -> Result<(), CoreError> {
     let head = read_request_head(&mut client).await?;
@@ -54,7 +56,9 @@ pub async fn handle(
     };
 
     let mut upstream =
-        match connect_via_resolver(resolver, kill_switch, host, port, connect_timeout).await {
+        match connect_via_resolver(resolver, kill_switch, blocker, host, port, connect_timeout)
+            .await
+        {
             Ok(stream) => stream,
             Err(CoreError::KillSwitchEngaged) => {
                 write_http_error(
@@ -64,6 +68,10 @@ pub async fn handle(
                 )
                 .await;
                 return Err(CoreError::KillSwitchEngaged);
+            }
+            Err(CoreError::BlockedDomain(cat)) => {
+                write_http_error(&mut client, "403 Forbidden", "Blocked by ButterBuster").await;
+                return Err(CoreError::BlockedDomain(cat));
             }
             Err(err) => {
                 write_http_error(&mut client, "502 Bad Gateway", "Upstream connection failed")

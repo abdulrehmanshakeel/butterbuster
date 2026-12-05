@@ -28,6 +28,17 @@ pub trait DohTransport: Send + Sync {
     ) -> BoxFuture<'a, Result<Vec<u8>, CoreError>>;
 }
 
+/// Builds a shared pure-Rust `TlsConnector` backed by Mozilla roots and `ring`.
+pub(crate) fn build_rustls_connector() -> TlsConnector {
+    let roots = RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    let config = ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    TlsConnector::from(Arc::new(config))
+}
+
 /// Pure-Rust TLS (`rustls` + `webpki-roots`) HTTP/1.1 DoH transport.
 #[derive(Clone)]
 pub struct RustlsDohTransport {
@@ -37,15 +48,8 @@ pub struct RustlsDohTransport {
 impl RustlsDohTransport {
     /// Initializes a `rustls` client configuration using embedded Mozilla roots and `ring`.
     pub fn new() -> Self {
-        let roots = RootCertStore {
-            roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-        };
-        let config = ClientConfig::builder()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-
         Self {
-            connector: TlsConnector::from(Arc::new(config)),
+            connector: build_rustls_connector(),
         }
     }
 }
