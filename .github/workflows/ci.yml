@@ -67,7 +67,7 @@ jobs:
             fi
             printf "%-40s %12s bytes [%s]\n" "$name" "$bytes" "$status"
             echo "| \`$name\` | $bytes | $MAX_CORE_BYTES | $status |" >> "$GITHUB_STEP_SUMMARY"
-          done < <(find target/release -maxdepth 1 -type f ! -name '*.d' ! -name '*.pdb' -print0 | sort -z)
+          done < <(find target/release -maxdepth 1 -type f ! -name '*.d' ! -name '*.pdb' ! -name '*.a' ! -name '*.rlib' ! -name '*.lib' -print0 | sort -z)
           if [ "$found" -eq 0 ]; then
             echo "ERROR: No release artifacts found in core/target/release/."
             exit 1
