@@ -1,0 +1,26 @@
+[package]
+name = "butterbuster-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Lean, fail-closed Rust networking, DoH, and privacy proxy engine for ButterBuster"
+
+[workspace]
+members = ["."]
+resolver = "2"
+
+[dependencies]
+tokio = { version = "1", default-features = false, features = ["net", "rt-multi-thread", "sync", "time", "io-util"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1.0"
+
+[dev-dependencies]
+tokio = { version = "1", default-features = false, features = ["macros"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
