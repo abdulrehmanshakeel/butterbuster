@@ -20,6 +20,10 @@ pub enum CoreError {
     InvalidProxyRequest(&'static str),
     /// Requested SOCKS5/proxy command is explicitly blocked (e.g. UDP ASSOCIATE).
     UnsupportedCommand(&'static str),
+    /// Vault encryption/decryption or format validation error.
+    VaultError(&'static str),
+    /// Anonymous account code or bearer-token validation error.
+    AuthError(&'static str),
     /// Upstream or local I/O error.
     Io(io::Error),
     /// Operation timed out.
@@ -36,6 +40,8 @@ impl fmt::Display for CoreError {
             Self::InvalidDnsPacket(msg) => write!(f, "invalid DNS packet: {msg}"),
             Self::InvalidProxyRequest(msg) => write!(f, "invalid proxy request: {msg}"),
             Self::UnsupportedCommand(msg) => write!(f, "unsupported proxy command: {msg}"),
+            Self::VaultError(msg) => write!(f, "vault error: {msg}"),
+            Self::AuthError(msg) => write!(f, "auth error: {msg}"),
             Self::Io(err) => write!(f, "I/O error: {err}"),
             Self::Timeout(op) => write!(f, "operation timed out: {op}"),
         }

@@ -9,6 +9,8 @@ use crate::dns::DnsResolver;
 use crate::error::CoreError;
 use crate::kill_switch::KillSwitch;
 use crate::proxy::connect_via_resolver;
+use crate::routing::RoutingController;
+use crate::stats::RuntimeCounters;
 
 const MAX_HEADER_BYTES: usize = 8 * 1024;
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(5);
@@ -19,6 +21,8 @@ pub async fn handle(
     resolver: &dyn DnsResolver,
     kill_switch: &KillSwitch,
     blocker: &DomainBlocker,
+    routing: &RoutingController,
+    counters: &RuntimeCounters,
     connect_timeout: Duration,
 ) -> Result<(), CoreError> {
     let head = read_request_head(&mut client).await?;
@@ -55,35 +59,45 @@ pub async fn handle(
         }
     };
 
-    let mut upstream =
-        match connect_via_resolver(resolver, kill_switch, blocker, host, port, connect_timeout)
-            .await
-        {
-            Ok(stream) => stream,
-            Err(CoreError::KillSwitchEngaged) => {
-                write_http_error(
-                    &mut client,
-                    "503 Service Unavailable",
-                    "Kill switch engaged",
-                )
-                .await;
-                return Err(CoreError::KillSwitchEngaged);
-            }
-            Err(CoreError::BlockedDomain(cat)) => {
-                write_http_error(&mut client, "403 Forbidden", "Blocked by ButterBuster").await;
-                return Err(CoreError::BlockedDomain(cat));
-            }
-            Err(err) => {
-                write_http_error(&mut client, "502 Bad Gateway", "Upstream connection failed")
-                    .await;
-                return Err(err);
-            }
-        };
+    let mut upstream = match connect_via_resolver(
+        resolver,
+        kill_switch,
+        blocker,
+        routing,
+        host,
+        port,
+        connect_timeout,
+    )
+    .await
+    {
+        Ok(stream) => stream,
+        Err(CoreError::KillSwitchEngaged) => {
+            write_http_error(
+                &mut client,
+                "503 Service Unavailable",
+                "Kill switch engaged",
+            )
+            .await;
+            return Err(CoreError::KillSwitchEngaged);
+        }
+        Err(CoreError::BlockedDomain(cat)) => {
+            write_http_error(&mut client, "403 Forbidden", "Blocked by ButterBuster").await;
+            return Err(CoreError::BlockedDomain(cat));
+        }
+        Err(err) => {
+            write_http_error(&mut client, "502 Bad Gateway", "Upstream connection failed").await;
+            return Err(err);
+        }
+    };
 
     client
         .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
         .await?;
-    let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+    if let Ok((bytes_in, bytes_out)) =
+        tokio::io::copy_bidirectional(&mut client, &mut upstream).await
+    {
+        counters.record_bytes(bytes_in, bytes_out);
+    }
     Ok(())
 }
 

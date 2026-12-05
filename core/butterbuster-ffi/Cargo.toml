@@ -1,0 +1,19 @@
+[package]
+name = "butterbuster-ffi"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Thin UniFFI boundary over butterbuster-core for Desktop and Android"
+
+[lib]
+name = "butterbuster_ffi"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[features]
+default = []
+tor = ["butterbuster-core/tor"]
+
+[dependencies]
+butterbuster-core = { path = ".." }
+uniffi = { version = "0.33", default-features = false, features = ["macro-scaffolding"] }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread"] }

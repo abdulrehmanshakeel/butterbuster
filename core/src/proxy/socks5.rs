@@ -1,4 +1,4 @@
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -8,7 +8,9 @@ use crate::blocker::DomainBlocker;
 use crate::dns::DnsResolver;
 use crate::error::CoreError;
 use crate::kill_switch::KillSwitch;
-use crate::proxy::{connect_addr_list, connect_via_resolver};
+use crate::proxy::connect_via_resolver;
+use crate::routing::RoutingController;
+use crate::stats::RuntimeCounters;
 
 const SOCKS_VERSION: u8 = 0x05;
 const AUTH_NONE: u8 = 0x00;
@@ -34,6 +36,8 @@ pub async fn handle(
     resolver: &dyn DnsResolver,
     kill_switch: &KillSwitch,
     blocker: &DomainBlocker,
+    routing: &RoutingController,
+    counters: &RuntimeCounters,
     connect_timeout: Duration,
 ) -> Result<(), CoreError> {
     // 1. Greeting: VER | NMETHODS | METHODS...
@@ -80,23 +84,33 @@ pub async fn handle(
             let mut octets = [0u8; 4];
             client.read_exact(&mut octets).await?;
             let port = read_port(&mut client).await?;
-            if let Err(err) = kill_switch.check() {
-                send_reply(&mut client, REP_NOT_ALLOWED).await;
-                return Err(err);
-            }
-            let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::from(octets)), port);
-            connect_addr_list(&[addr], connect_timeout).await
+            let ip_str = Ipv4Addr::from(octets).to_string();
+            connect_via_resolver(
+                resolver,
+                kill_switch,
+                blocker,
+                routing,
+                &ip_str,
+                port,
+                connect_timeout,
+            )
+            .await
         }
         ATYP_IPV6 => {
             let mut octets = [0u8; 16];
             client.read_exact(&mut octets).await?;
             let port = read_port(&mut client).await?;
-            if let Err(err) = kill_switch.check() {
-                send_reply(&mut client, REP_NOT_ALLOWED).await;
-                return Err(err);
-            }
-            let addr = SocketAddr::new(IpAddr::V6(Ipv6Addr::from(octets)), port);
-            connect_addr_list(&[addr], connect_timeout).await
+            let ip_str = Ipv6Addr::from(octets).to_string();
+            connect_via_resolver(
+                resolver,
+                kill_switch,
+                blocker,
+                routing,
+                &ip_str,
+                port,
+                connect_timeout,
+            )
+            .await
         }
         ATYP_DOMAIN => {
             let mut len_buf = [0u8; 1];
@@ -115,6 +129,7 @@ pub async fn handle(
                 resolver,
                 kill_switch,
                 blocker,
+                routing,
                 domain,
                 port,
                 connect_timeout,
@@ -148,7 +163,11 @@ pub async fn handle(
     };
 
     send_reply(&mut client, REP_SUCCEEDED).await;
-    let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+    if let Ok((bytes_in, bytes_out)) =
+        tokio::io::copy_bidirectional(&mut client, &mut upstream).await
+    {
+        counters.record_bytes(bytes_in, bytes_out);
+    }
     Ok(())
 }
 
