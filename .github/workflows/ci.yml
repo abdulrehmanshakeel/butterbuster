@@ -1,0 +1,84 @@
+name: ButterBuster CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-core:
+    name: Rust Core (core/)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check if core/Cargo.toml exists
+        id: core_check
+        run: |
+          if [ -f "core/Cargo.toml" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "core/Cargo.toml not found yet; Rust checks will run once Phase 1 initializes core/."
+          fi
+
+      - name: Install Rust toolchain
+        if: steps.core_check.outputs.exists == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Rust cache
+        if: steps.core_check.outputs.exists == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+
+      - name: Check formatting (cargo fmt)
+        if: steps.core_check.outputs.exists == 'true'
+        working-directory: core
+        run: cargo fmt --check
+
+      - name: Lint (cargo clippy)
+        if: steps.core_check.outputs.exists == 'true'
+        working-directory: core
+        run: cargo clippy -- -D warnings
+
+      - name: Run unit tests (cargo test)
+        if: steps.core_check.outputs.exists == 'true'
+        working-directory: core
+        run: cargo test
+
+      - name: Build release (core/)
+        if: steps.core_check.outputs.exists == 'true'
+        working-directory: core
+        run: cargo build --release
+
+      - name: Release binary size report (core/)
+        if: steps.core_check.outputs.exists == 'true'
+        working-directory: core
+        run: |
+          echo "## Core Release Binary Size Report" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Artifact | Size (bytes) | Size (human) |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---:|---:|" >> "$GITHUB_STEP_SUMMARY"
+          echo "=== Core Release Artifact Sizes ==="
+          found=0
+          while IFS= read -r -d '' file; do
+            found=1
+            name=$(basename "$file")
+            bytes=$(stat -c%s "$file")
+            human=$(ls -lh "$file" | awk '{print $5}')
+            printf "%-40s %12s bytes (%s)\n" "$name" "$bytes" "$human"
+            echo "| \`$name\` | $bytes | $human |" >> "$GITHUB_STEP_SUMMARY"
+          done < <(find target/release -maxdepth 1 -type f ! -name '*.d' ! -name '*.pdb' -print0 | sort -z)
+          if [ "$found" -eq 0 ]; then
+            echo "No top-level release artifacts found in core/target/release/."
+          fi
