@@ -20,6 +20,7 @@ desktop.ini
 *.swp
 *.swo
 *~
+~$*
 .idea/
 *.iml
 .vscode/

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="ButterBuster Logo">
+  <path d="M64 10L108 24V60C108 86 88 106 64 118C40 106 20 86 20 60V24Z" fill="#0B1220" stroke="#F59E0B" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M64 18L100 30V59C100 81 83 98 64 109C45 98 28 81 28 59V30Z" fill="#111827"/>
+  <polygon points="70,28 42,68 61,68 54,100 86,58 67,58" fill="#F59E0B"/>
+</svg>
