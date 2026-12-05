@@ -1,0 +1,112 @@
+# ==============================================================================
+# ButterBuster Monorepo .gitignore
+# ==============================================================================
+
+# --- Environment & Secrets ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+
+# --- OS & Editor Artifacts ---
+.DS_Store
+Thumbs.db
+ehthumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+.idea/
+*.iml
+.vscode/
+.vs/
+
+# --- Rust (core/, desktop/) ---
+target/
+**/target/
+**/*.rs.bk
+*.pdb
+
+# --- Node.js / Web / Frontend (web/, desktop/) ---
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.next/
+.nuxt/
+.svelte-kit/
+.vite/
+.turbo/
+.parcel-cache/
+.eslintcache
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# --- C++ / CMake / CEF / Windows Installer Artifacts (desktop/) ---
+build/
+**/build/
+out/
+**/out/
+cmake-build-*/
+cef_binary*/
+x64/
+x86/
+Win32/
+Debug/
+Release/
+RelWithDebInfo/
+MinSizeRel/
+Output/
+*.obj
+*.o
+*.lib
+*.exp
+*.ilk
+*.pch
+*.ipch
+*.exe
+*.dll
+*.msi
+*.msix
+*.appx
+*.wixobj
+*.wixpdb
+
+# --- Android / Gradle / Keystores (android/) ---
+.gradle/
+**/.gradle/
+.cxx/
+.externalNativeBuild/
+local.properties
+captures/
+.navigation/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.jks
+*.keystore
+keystore.properties
+google-services.json
+
+# --- Python / Tooling (scripts/) ---
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# --- Logs & Temporary Files ---
+*.log
+logs/
+tmp/
+temp/
