@@ -273,14 +273,20 @@ user_pref("network.dns.disablePrefetch", true);
 user_pref("network.predictor.enabled", false);
 user_pref("network.prefetch-next", false);
 
-// HTTPS-Only enforcement
+// HTTPS-Only enforcement (zero background HTTP probe)
 user_pref("dom.security.https_only_mode", {https_all});
 user_pref("dom.security.https_only_mode_pbm", {https_pbm});
+user_pref("dom.security.https_only_mode_ever_enabled", {https_all});
+user_pref("dom.security.https_only_mode_send_http_background_request", false);
 
 // WebRTC disabled at engine level (SECURITY_SPEC.md)
 user_pref("media.peerconnection.enabled", false);
 user_pref("media.peerconnection.ice.default_address_only", true);
+user_pref("media.peerconnection.ice.no_host", true);
+user_pref("media.peerconnection.ice.proxy_only_if_behind_proxy", true);
+user_pref("media.peerconnection.turn.disable", true);
 user_pref("media.navigator.enabled", false);
+user_pref("media.getusermedia.screensharing.enabled", false);
 
 // Safe isolated download folder & zero OS Recent Docs leakage
 user_pref("browser.download.folderList", 2);
@@ -339,7 +345,10 @@ user_pref("beacon.enabled", false);
 user_pref("dom.battery.enabled", false);
 user_pref("dom.gamepad.enabled", false);
 user_pref("privacy.resistFingerprinting", true);
+user_pref("privacy.resistFingerprinting.letterboxing", {letterbox});
+user_pref("privacy.resistFingerprinting.letterboxing.dimensions", "1200x800, 1280x720, 1400x900");
 "#,
+        letterbox = settings.letterboxing,
         clr_hist = clr.clear_history,
         clr_cookies = clr.clear_cookies,
         clr_cache = clr.clear_cache,
@@ -405,7 +414,14 @@ mod tests {
             assert!(user_js.contains(r#"user_pref("network.proxy.socks_port", 41234);"#));
             assert!(user_js.contains(r#"user_pref("network.proxy.socks_remote_dns", true);"#));
             assert!(user_js.contains(r#"user_pref("media.peerconnection.enabled", false);"#));
+            assert!(user_js.contains(r#"user_pref("media.peerconnection.ice.no_host", true);"#));
+            assert!(user_js.contains(r#"user_pref("media.peerconnection.turn.disable", true);"#));
             assert!(user_js.contains(r#"user_pref("dom.security.https_only_mode", true);"#));
+            assert!(user_js.contains(
+                r#"user_pref("dom.security.https_only_mode_send_http_background_request", false);"#
+            ));
+            assert!(user_js
+                .contains(r#"user_pref("privacy.resistFingerprinting.letterboxing", false);"#));
             assert!(user_js.contains(r#"user_pref("browser.download.folderList", 2);"#));
             assert!(user_js
                 .contains(r#"user_pref("browser.download.manager.addToRecentDocs", false);"#));

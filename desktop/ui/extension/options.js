@@ -29,6 +29,7 @@
       document.getElementById("https-only").value = s.https_only;
       document.getElementById("doh-url").value = s.doh_url;
       document.getElementById("bridge-line").value = s.bridge_line || "";
+      document.getElementById("letterboxing").checked = !!s.letterboxing;
       document.getElementById("dom-count").textContent = String(s.blocklist_domains);
       if (s.clear_on_exit) {
         document.getElementById("c-history").checked = !!s.clear_on_exit.clear_history;
@@ -49,6 +50,7 @@
         https_only: document.getElementById("https-only").value,
         doh_url: document.getElementById("doh-url").value.trim(),
         bridge_line: document.getElementById("bridge-line").value.trim(),
+        letterboxing: document.getElementById("letterboxing").checked,
         clear_history: document.getElementById("c-history").checked,
         clear_cookies: document.getElementById("c-cookies").checked,
         clear_cache: document.getElementById("c-cache").checked,

@@ -196,6 +196,7 @@ pub struct RuntimeSettings {
     pub https_only: HttpsOnlyLevel,
     pub doh_url: String,
     pub bridge_line: Option<String>,
+    pub letterboxing: bool,
     pub clear_on_exit: ClearOnExitRules,
 }
 
@@ -206,6 +207,7 @@ impl Default for RuntimeSettings {
             https_only: HttpsOnlyLevel::Strict,
             doh_url: "https://1.1.1.1/dns-query".to_string(),
             bridge_line: None,
+            letterboxing: false,
             clear_on_exit: ClearOnExitRules::default(),
         }
     }

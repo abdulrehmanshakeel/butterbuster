@@ -57,7 +57,8 @@ pub fn launch_runtime(
     job: &JobGuard,
 ) -> io::Result<Child> {
     let mut cmd = Command::new(binary);
-    cmd.arg("-no-remote")
+    cmd.env("TZ", "UTC")
+        .arg("-no-remote")
         .arg("-profile")
         .arg(profile.path())
         .arg("-new-window");

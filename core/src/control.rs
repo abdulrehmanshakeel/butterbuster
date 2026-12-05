@@ -431,6 +431,9 @@ fn apply_settings_body(
     if let Some(v) = json_get_bool(body, "clear_cache") {
         next.clear_on_exit.clear_cache = v;
     }
+    if let Some(v) = json_get_bool(body, "letterboxing") {
+        next.letterboxing = v;
+    }
     if let Some(v) = json_get_bool(body, "clear_downloads") {
         next.clear_on_exit.clear_downloads = v;
     }
@@ -448,7 +451,7 @@ fn render_settings_json(s: &RuntimeSettings, blocklist_domains: usize) -> String
         concat!(
             "{{\"search_engine\":\"{}\",\"https_only\":\"{}\",",
             "\"doh_url\":\"{}\",\"bridge_line\":\"{}\",",
-            "\"blocklist_domains\":{},",
+            "\"letterboxing\":{},\"blocklist_domains\":{},",
             "\"clear_on_exit\":{{\"clear_history\":{},\"clear_cookies\":{},",
             "\"clear_cache\":{},\"clear_downloads\":{},\"shred_vault_ram\":{}}}}}"
         ),
@@ -456,6 +459,7 @@ fn render_settings_json(s: &RuntimeSettings, blocklist_domains: usize) -> String
         s.https_only.as_str(),
         doh_escaped,
         bridge_escaped,
+        s.letterboxing,
         blocklist_domains,
         s.clear_on_exit.clear_history,
         s.clear_on_exit.clear_cookies,

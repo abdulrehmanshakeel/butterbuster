@@ -106,6 +106,11 @@ async fn desktop_session_routes_via_core_blocks_trackers_and_cleans_up_on_shutdo
     )
     .unwrap();
     assert_eq!(js, PRIVACY_SHIELD_JS);
+    assert!(js.contains("getTimezoneOffset"));
+    assert!(js.contains("hardwareConcurrency"));
+    assert!(js.contains("deviceMemory"));
+    assert!(js.contains("__bbLetterbox"));
+    assert!(!std::path::Path::new("ui/extension/privacy_shield.js").exists());
 
     // 1. Allowed traffic flows through butterbuster-core and updates stats
     {

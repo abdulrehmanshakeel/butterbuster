@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use butterbuster_core::{
     ButterBusterEngine, ControlServer, CoreError, DohProvider, ProxyConfig, ProxyServer,
-    RuntimeStats,
+    RoutingMode, RuntimeStats,
 };
 
 use crate::job::JobGuard;
@@ -116,7 +116,10 @@ impl DesktopSession {
         };
 
         let ctrl_pair = control.as_ref().map(|c| (c.local_addr(), c.bearer_token()));
-        let settings = engine.settings();
+        let mut settings = engine.settings();
+        if matches!(engine.routing_mode(), RoutingMode::StealthOnion { .. }) {
+            settings.letterboxing = true;
+        }
         let profile = EphemeralProfile::create_with_settings(proxy_addr, ctrl_pair, &settings)?;
         let child = match cfg.runtime_binary.as_deref() {
             Some(bin) => Some(launch_runtime(
@@ -194,7 +197,10 @@ impl DesktopSession {
             .as_ref()
             .map(|c| (c.local_addr(), c.bearer_token()));
 
-        let settings = self.engine.settings();
+        let mut settings = self.engine.settings();
+        if matches!(self.engine.routing_mode(), RoutingMode::StealthOnion { .. }) {
+            settings.letterboxing = true;
+        }
         self.profile = EphemeralProfile::create_with_settings(proxy_addr, ctrl_pair, &settings)?;
         if let Some(bin) = self.runtime_binary.as_deref() {
             self.child = Some(launch_runtime(

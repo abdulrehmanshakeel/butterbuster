@@ -325,17 +325,18 @@ async fn control_api_handles_vault_settings_and_blocklist_update() {
     assert!(good_open.starts_with("HTTP/1.1 200"));
     assert!(good_open.contains("W3sidCI6Im9rIn1d"));
 
-    // 2. Settings update (SearchEngine + literal-IP custom DoH + ClearOnExit)
+    // 2. Settings update (SearchEngine + literal-IP custom DoH + Letterboxing + ClearOnExit)
     let set_resp = send_http(
         ctrl.local_addr(),
         &tok,
         "POST",
         "/settings",
-        r#"{"search_engine":"startpage","https_only":"strict","doh_url":"https://9.9.9.9/dns-query","clear_downloads":true}"#,
+        r#"{"search_engine":"startpage","https_only":"strict","doh_url":"https://9.9.9.9/dns-query","letterboxing":true,"clear_downloads":true}"#,
     )
     .await;
     assert!(set_resp.starts_with("HTTP/1.1 200"));
     assert_eq!(engine.settings().search_engine, SearchEngine::Startpage);
+    assert!(engine.settings().letterboxing);
 
     // 3. Blocklist Update Now
     let upd_resp = send_http(
