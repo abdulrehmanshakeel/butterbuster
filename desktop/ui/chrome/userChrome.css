@@ -1,0 +1,116 @@
+/* ButterBuster Minimalist Dark UI — DESIGN_TOKENS.md (#0B1220, #111827, #F59E0B, #10B981, #EF4444) */
+:root {
+  --bb-bg-navy: #0B1220;
+  --bb-surface: #111827;
+  --bb-elevated: #1F2937;
+  --bb-border: #273244;
+  --bb-gold: #F59E0B;
+  --bb-safe: #10B981;
+  --bb-alert: #EF4444;
+  --bb-text: #F9FAFB;
+  --bb-muted: #9CA3AF;
+  --lwt-accent-color: #0B1220 !important;
+  --toolbar-bgcolor: #111827 !important;
+  --toolbar-color: #F9FAFB !important;
+  --toolbar-field-background-color: #0B1220 !important;
+  --toolbar-field-color: #F9FAFB !important;
+  --toolbar-field-border-color: #273244 !important;
+  --toolbar-field-focus-border-color: #F59E0B !important;
+  --tab-selected-bgcolor: #111827 !important;
+  --tab-selected-textcolor: #F9FAFB !important;
+  --chrome-content-separator-color: #273244 !important;
+}
+
+#navigator-toolbox {
+  background-color: var(--bb-bg-navy) !important;
+  color: var(--bb-text) !important;
+  border-bottom: 1px solid var(--bb-border) !important;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+}
+
+#TabsToolbar {
+  background-color: var(--bb-bg-navy) !important;
+  padding-inline: 6px !important;
+}
+
+.tabbrowser-tab .tab-background {
+  border-radius: 8px 8px 0 0 !important;
+  margin-block: 4px 0 !important;
+}
+
+.tabbrowser-tab[selected="true"] .tab-background {
+  background-color: var(--bb-surface) !important;
+  border-top: 2px solid var(--bb-gold) !important;
+  box-shadow: none !important;
+}
+
+.tabbrowser-tab:not([selected="true"]):hover .tab-background {
+  background-color: var(--bb-elevated) !important;
+}
+
+.tabbrowser-tab[busy] .tab-throbber {
+  color: var(--bb-gold) !important;
+  fill: var(--bb-gold) !important;
+}
+
+.tab-close-button {
+  border-radius: 9999px !important;
+  color: var(--bb-muted) !important;
+}
+
+.tab-close-button:hover {
+  background-color: var(--bb-elevated) !important;
+  color: var(--bb-alert) !important;
+}
+
+#tabs-newtab-button, #new-tab-button {
+  color: var(--bb-gold) !important;
+  fill: var(--bb-gold) !important;
+}
+
+#nav-bar {
+  background-color: var(--bb-surface) !important;
+  padding: 4px 8px !important;
+  box-shadow: none !important;
+}
+
+#back-button, #forward-button, #reload-button, #stop-button, #downloads-button {
+  color: var(--bb-text) !important;
+  border-radius: 6px !important;
+}
+
+#urlbar-background {
+  background-color: var(--bb-bg-navy) !important;
+  border: 1px solid var(--bb-border) !important;
+  border-radius: 8px !important;
+}
+
+#urlbar[focused="true"] > #urlbar-background {
+  border-color: var(--bb-gold) !important;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35) !important;
+}
+
+#identity-box[pageproxystate="valid"].verifiedDomain #identity-icon {
+  fill: var(--bb-safe) !important;
+  color: var(--bb-safe) !important;
+}
+
+#identity-box[pageproxystate="valid"].notSecure #identity-icon {
+  fill: var(--bb-alert) !important;
+  color: var(--bb-alert) !important;
+}
+
+#urlbar-zoom-button {
+  background-color: var(--bb-elevated) !important;
+  color: var(--bb-gold) !important;
+  border-radius: 9999px !important;
+  font-size: 11px !important;
+}
+
+#private-browsing-indicator-with-label {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+  color: var(--bb-safe) !important;
+  border: 1px solid rgba(16, 185, 129, 0.35) !important;
+  border-radius: 9999px !important;
+  padding: 2px 8px !important;
+}

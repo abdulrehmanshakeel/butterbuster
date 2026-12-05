@@ -97,6 +97,7 @@ pub struct FfiRuntimeStats {
     pub routing_mode: String,
     pub circuit_epoch: u64,
     pub kill_switch_engaged: bool,
+    pub blocker_enabled: bool,
     pub active_connections: u64,
     pub bytes_in: u64,
     pub bytes_out: u64,
@@ -113,6 +114,7 @@ impl From<RuntimeStats> for FfiRuntimeStats {
             routing_mode: s.routing_mode.as_str().to_string(),
             circuit_epoch: s.circuit_epoch,
             kill_switch_engaged: s.kill_switch_engaged,
+            blocker_enabled: s.blocker_enabled,
             active_connections: s.active_connections,
             bytes_in: s.bytes_in,
             bytes_out: s.bytes_out,
@@ -258,6 +260,10 @@ impl ButterBusterHandle {
 
     pub fn reset_kill_switch(&self) {
         self.engine.reset_kill_switch();
+    }
+
+    pub fn set_blocker_enabled(&self, enabled: bool) {
+        self.engine.set_blocker_enabled(enabled);
     }
 
     pub fn stats(&self) -> FfiRuntimeStats {

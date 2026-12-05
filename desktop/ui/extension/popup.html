@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ButterShield</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img src="logo.svg" alt="" width="22" height="22">
+      <div>
+        <h1>ButterShield</h1>
+        <span id="status-pill" class="pill safe">Protected</span>
+      </div>
+    </div>
+    <div class="blocked-badge">
+      <span id="total-blocked">0</span>
+      <small>blocked</small>
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="row between">
+      <span class="label">Routing Mode</span>
+      <span class="mono" id="epoch">epoch #1</span>
+    </div>
+    <div class="modes" id="modes">
+      <button data-mode="fast_encrypted" class="mode-btn">Fast</button>
+      <button data-mode="stealth_onion" class="mode-btn">Onion</button>
+      <button data-mode="multi_hop_pro" class="mode-btn">Multi-Hop</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row between">
+      <div>
+        <div class="label">Domain Blocker</div>
+        <div class="sub" id="cat-breakdown">Ads 0 · Trackers 0 · Malware 0</div>
+      </div>
+      <button id="toggle-blocker" class="toggle on">ON</button>
+    </div>
+    <div class="metrics">
+      <span>Active: <strong id="active-conns">0</strong></span>
+      <span>In: <strong id="bytes-in">0 B</strong></span>
+      <span>Out: <strong id="bytes-out">0 B</strong></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="label">Recent Blocked Hosts</div>
+    <ul id="recent-list" class="recent">
+      <li class="empty">No blocked hosts yet</li>
+    </ul>
+  </section>
+
+  <footer class="actions">
+    <button id="rotate-btn" class="btn gold">Rotate Circuit</button>
+    <button id="shred-btn" class="btn alert">Shred Session</button>
+  </footer>
+
+  <p id="msg" class="msg" aria-live="polite"></p>
+  <script src="popup.js"></script>
+</body>
+</html>

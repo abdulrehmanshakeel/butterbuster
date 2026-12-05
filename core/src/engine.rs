@@ -1,9 +1,10 @@
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use zeroize::Zeroizing;
 
 use crate::auth::AuthState;
-use crate::blocker::DomainBlocker;
+use crate::blocker::{BlockCategory, DomainBlocker};
 use crate::config::ProxyConfig;
 use crate::dns::cache::DnsCache;
 use crate::dns::{DnsResolver, DohResolver};
@@ -25,6 +26,7 @@ pub struct ButterBusterEngine {
     counters: Arc<RuntimeCounters>,
     routing: Arc<RoutingController>,
     resolver: Arc<dyn DnsResolver>,
+    shred_epoch: AtomicU64,
 }
 
 impl ButterBusterEngine {
@@ -74,6 +76,7 @@ impl ButterBusterEngine {
             counters,
             routing,
             resolver,
+            shred_epoch: AtomicU64::new(0),
         }
     }
 
@@ -109,12 +112,30 @@ impl ButterBusterEngine {
         self.routing.rotate_circuit()
     }
 
-    /// Shreds all RAM-resident session state (DNS cache, auth token/code, Tor state, byte counters).
+    /// Shreds all RAM-resident session state (DNS cache, auth token/code, recent blocks, Tor state, byte counters).
     pub fn shred_state(&self) {
         self.dns_cache.clear();
         self.auth.clear();
+        self.blocker.clear_recent();
         self.counters.reset_bytes();
         self.routing.shred_state();
+        self.shred_epoch.fetch_add(1, Ordering::Release);
+    }
+
+    pub fn shred_epoch(&self) -> u64 {
+        self.shred_epoch.load(Ordering::Acquire)
+    }
+
+    pub fn set_blocker_enabled(&self, enabled: bool) {
+        self.blocker.set_enabled(enabled);
+    }
+
+    pub fn is_blocker_enabled(&self) -> bool {
+        self.blocker.is_enabled()
+    }
+
+    pub fn recent_blocked(&self) -> Vec<(String, BlockCategory)> {
+        self.blocker.recent_blocked()
     }
 
     pub fn set_account_session(
@@ -159,6 +180,7 @@ impl ButterBusterEngine {
             &self.counters,
             self.kill_switch.stats(),
             self.blocker.stats(),
+            self.blocker.is_enabled(),
         )
     }
 

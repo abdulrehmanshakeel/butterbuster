@@ -8,7 +8,7 @@ use butterbuster_core::{
     ButterBusterEngine, CoreError, DnsCache, DohEndpoint, DohResolver, DohTransport, DomainBlocker,
     KillSwitch, ProxyConfig, PRIVACY_SHIELD_JS,
 };
-use butterbuster_desktop::{DesktopConfig, DesktopSession};
+use butterbuster_desktop::{ui_bundle_size_bytes, DesktopConfig, DesktopSession};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -145,9 +145,59 @@ async fn desktop_session_routes_via_core_blocks_trackers_and_cleans_up_on_shutdo
     assert_eq!(stats.bytes_in, 10);
     assert_eq!(stats.bytes_out, 10);
     assert_eq!(stats.total_blocked, 1);
+    assert!(ui_bundle_size_bytes() < 100 * 1024);
 
-    // 3. Shutdown shreds profile dir + RAM DNS cache
-    session.shutdown().await;
+    // 3. ControlServer handles CORS preflight, blocker toggle, and recent_blocked stats
+    let ctrl_addr = session.control_addr().unwrap();
+    let token = session.control_token().unwrap().to_string();
+    {
+        let mut opt = TcpStream::connect(ctrl_addr).await.unwrap();
+        opt.write_all(
+            b"OPTIONS /stats HTTP/1.1\r\nHost: localhost\r\nOrigin: moz-extension://bb\r\n\r\n",
+        )
+        .await
+        .unwrap();
+        let mut r = [0u8; 512];
+        let n = opt.read(&mut r).await.unwrap();
+        let txt = String::from_utf8_lossy(&r[..n]);
+        assert!(txt.starts_with("HTTP/1.1 204"));
+        assert!(txt.contains("Access-Control-Allow-Origin: moz-extension://bb"));
+    }
+    {
+        let mut stat_req = TcpStream::connect(ctrl_addr).await.unwrap();
+        let sreq = format!(
+            "GET /stats HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\n\r\n"
+        );
+        stat_req.write_all(sreq.as_bytes()).await.unwrap();
+        let mut r = [0u8; 1024];
+        let n = stat_req.read(&mut r).await.unwrap();
+        let txt = String::from_utf8_lossy(&r[..n]);
+        assert!(txt.contains("\"blocker_enabled\":true"));
+        assert!(txt.contains("ad.doubleclick.net"));
+    }
+    {
+        let mut tog_req = TcpStream::connect(ctrl_addr).await.unwrap();
+        let treq = format!(
+            "POST /blocker/toggle HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nContent-Length: 0\r\n\r\n"
+        );
+        tog_req.write_all(treq.as_bytes()).await.unwrap();
+        let mut r = [0u8; 512];
+        let n = tog_req.read(&mut r).await.unwrap();
+        assert!(String::from_utf8_lossy(&r[..n]).contains("\"blocker_enabled\":false"));
+        assert!(!engine.is_blocker_enabled());
+    }
+
+    // 4. shred_and_relaunch wipes old profile + RAM state and creates a fresh profile
+    let mut session = session;
+    session.shred_and_relaunch().await.unwrap();
+    let new_profile_path = session.profile_dir().to_path_buf();
     assert!(!profile_path.exists());
+    assert!(new_profile_path.exists());
+    assert!(engine.dns_cache().is_empty());
+    assert!(engine.recent_blocked().is_empty());
+
+    // 5. Shutdown shreds new profile dir + RAM DNS cache
+    session.shutdown().await;
+    assert!(!new_profile_path.exists());
     assert!(engine.dns_cache().is_empty());
 }

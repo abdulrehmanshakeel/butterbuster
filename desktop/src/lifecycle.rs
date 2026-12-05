@@ -77,6 +77,8 @@ pub struct DesktopSession {
     profile: EphemeralProfile,
     job: JobGuard,
     child: Option<Child>,
+    runtime_binary: Option<PathBuf>,
+    start_url: Option<String>,
 }
 
 impl DesktopSession {
@@ -106,7 +108,8 @@ impl DesktopSession {
             None
         };
 
-        let profile = EphemeralProfile::create(proxy_addr)?;
+        let ctrl_pair = control.as_ref().map(|c| (c.local_addr(), c.bearer_token()));
+        let profile = EphemeralProfile::create_with_control(proxy_addr, ctrl_pair)?;
         let child = match cfg.runtime_binary.as_deref() {
             Some(bin) => Some(launch_runtime(
                 bin,
@@ -124,6 +127,8 @@ impl DesktopSession {
             profile,
             job,
             child,
+            runtime_binary: cfg.runtime_binary,
+            start_url: cfg.start_url,
         })
     }
 
@@ -155,6 +160,40 @@ impl DesktopSession {
     pub fn wait_for_runtime(&mut self) -> io::Result<()> {
         if let Some(child) = self.child.as_mut() {
             let _ = child.wait()?;
+        }
+        Ok(())
+    }
+
+    /// Non-blocking poll for whether the supervised browser process has exited.
+    pub fn try_wait_runtime(&mut self) -> io::Result<Option<std::process::ExitStatus>> {
+        match self.child.as_mut() {
+            Some(child) => child.try_wait(),
+            None => Ok(None),
+        }
+    }
+
+    /// Terminates running browser processes, shreds RAM state & disk profile, and relaunches cleanly.
+    pub async fn shred_and_relaunch(&mut self) -> Result<(), DesktopError> {
+        self.cleanup_sync_resources();
+        self.profile.shred();
+        self.engine.shred_state();
+
+        let proxy_addr = self
+            .proxy_addr()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "proxy offline"))?;
+        let ctrl_pair = self
+            .control
+            .as_ref()
+            .map(|c| (c.local_addr(), c.bearer_token()));
+
+        self.profile = EphemeralProfile::create_with_control(proxy_addr, ctrl_pair)?;
+        if let Some(bin) = self.runtime_binary.as_deref() {
+            self.child = Some(launch_runtime(
+                bin,
+                &self.profile,
+                self.start_url.as_deref(),
+                &self.job,
+            )?);
         }
         Ok(())
     }

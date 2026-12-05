@@ -95,6 +95,7 @@ async fn handle_control_conn(
                 &mut stream,
                 "413 Payload Too Large",
                 r#"{"error":"too_large"}"#,
+                None,
             )
             .await;
             return Ok(());
@@ -116,12 +117,15 @@ async fn handle_control_conn(
 
     let mut content_len = 0usize;
     let mut authorized = false;
+    let mut origin_header: Option<String> = None;
     for line in lines {
         if let Some((name, val)) = line.split_once(':') {
             let name_lc = name.trim().to_ascii_lowercase();
             let val_trimmed = val.trim();
             if name_lc == "content-length" {
                 content_len = val_trimmed.parse::<usize>().unwrap_or(0);
+            } else if name_lc == "origin" {
+                origin_header = Some(val_trimmed.to_string());
             } else if name_lc == "authorization" {
                 if let Some(tok) = val_trimmed.strip_prefix("Bearer ") {
                     authorized = constant_time_eq(tok.trim().as_bytes(), expected_token.as_bytes());
@@ -130,11 +134,18 @@ async fn handle_control_conn(
         }
     }
 
+    let cors_origin = allowed_cors_origin(origin_header.as_deref());
+    if method == "OPTIONS" {
+        write_preflight(&mut stream, cors_origin).await;
+        return Ok(());
+    }
+
     if !authorized {
         write_json(
             &mut stream,
             "401 Unauthorized",
             r#"{"error":"unauthorized"}"#,
+            cors_origin,
         )
         .await;
         return Ok(());
@@ -151,6 +162,7 @@ async fn handle_control_conn(
                 &mut stream,
                 "413 Payload Too Large",
                 r#"{"error":"too_large"}"#,
+                cors_origin,
             )
             .await;
             return Ok(());
@@ -164,21 +176,24 @@ async fn handle_control_conn(
 
     match (method.as_str(), path.as_str()) {
         ("GET", "/health") => {
-            write_json(&mut stream, "200 OK", r#"{"status":"ok"}"#).await;
+            write_json(&mut stream, "200 OK", r#"{"status":"ok"}"#, cors_origin).await;
         }
         ("GET", "/stats") => {
             let s = engine.stats();
+            let recent_json = render_recent_json(&engine.recent_blocked());
             let json = format!(
                 concat!(
                     "{{\"routing_mode\":\"{}\",\"circuit_epoch\":{},",
-                    "\"kill_switch_engaged\":{},\"active_connections\":{},",
-                    "\"bytes_in\":{},\"bytes_out\":{},",
+                    "\"kill_switch_engaged\":{},\"blocker_enabled\":{},",
+                    "\"active_connections\":{},\"bytes_in\":{},\"bytes_out\":{},",
                     "\"blocked_requests\":{},\"blocked_ads\":{},",
-                    "\"blocked_trackers\":{},\"blocked_malware\":{},\"total_blocked\":{}}}"
+                    "\"blocked_trackers\":{},\"blocked_malware\":{},",
+                    "\"total_blocked\":{},\"recent_blocked\":{}}}"
                 ),
                 s.routing_mode.as_str(),
                 s.circuit_epoch,
                 s.kill_switch_engaged,
+                s.blocker_enabled,
                 s.active_connections,
                 s.bytes_in,
                 s.bytes_out,
@@ -186,26 +201,49 @@ async fn handle_control_conn(
                 s.blocked_ads,
                 s.blocked_trackers,
                 s.blocked_malware,
-                s.total_blocked
+                s.total_blocked,
+                recent_json
             );
-            write_json(&mut stream, "200 OK", &json).await;
+            write_json(&mut stream, "200 OK", &json, cors_origin).await;
         }
         ("POST", "/rotate") => {
             let epoch = engine.rotate_circuit();
             let json = format!("{{\"circuit_epoch\":{epoch}}}");
-            write_json(&mut stream, "200 OK", &json).await;
+            write_json(&mut stream, "200 OK", &json, cors_origin).await;
         }
         ("POST", "/shred") => {
             engine.shred_state();
-            write_json(&mut stream, "200 OK", r#"{"shredded":true}"#).await;
+            write_json(&mut stream, "200 OK", r#"{"shredded":true}"#, cors_origin).await;
+        }
+        ("POST", "/blocker") | ("POST", "/blocker/toggle") => {
+            let next = match body {
+                "on" | "true" | "1" => true,
+                "off" | "false" | "0" => false,
+                _ => !engine.is_blocker_enabled(),
+            };
+            engine.set_blocker_enabled(next);
+            let json = format!("{{\"blocker_enabled\":{next}}}");
+            write_json(&mut stream, "200 OK", &json, cors_origin).await;
         }
         ("POST", "/kill-switch/engage") => {
             engine.engage_kill_switch();
-            write_json(&mut stream, "200 OK", r#"{"kill_switch_engaged":true}"#).await;
+            write_json(
+                &mut stream,
+                "200 OK",
+                r#"{"kill_switch_engaged":true}"#,
+                cors_origin,
+            )
+            .await;
         }
         ("POST", "/kill-switch/reset") => {
             engine.reset_kill_switch();
-            write_json(&mut stream, "200 OK", r#"{"kill_switch_engaged":false}"#).await;
+            write_json(
+                &mut stream,
+                "200 OK",
+                r#"{"kill_switch_engaged":false}"#,
+                cors_origin,
+            )
+            .await;
         }
         ("POST", "/mode") => {
             let next = parse_mode_body(body);
@@ -215,20 +253,27 @@ async fn handle_control_conn(
                         "{{\"routing_mode\":\"{}\"}}",
                         engine.routing_mode_kind().as_str()
                     );
-                    write_json(&mut stream, "200 OK", &json).await;
+                    write_json(&mut stream, "200 OK", &json, cors_origin).await;
                 }
                 Err(_) => {
                     write_json(
                         &mut stream,
                         "400 Bad Request",
                         r#"{"error":"invalid_mode"}"#,
+                        cors_origin,
                     )
                     .await;
                 }
             }
         }
         _ => {
-            write_json(&mut stream, "404 Not Found", r#"{"error":"not_found"}"#).await;
+            write_json(
+                &mut stream,
+                "404 Not Found",
+                r#"{"error":"not_found"}"#,
+                cors_origin,
+            )
+            .await;
         }
     }
 
@@ -270,9 +315,51 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-async fn write_json(stream: &mut TcpStream, status: &str, body: &str) {
+fn allowed_cors_origin(origin: Option<&str>) -> Option<&str> {
+    let o = origin?.trim();
+    if o.starts_with("moz-extension://") || o.starts_with("http://127.0.0.1") {
+        Some(o)
+    } else {
+        None
+    }
+}
+
+fn render_recent_json(entries: &[(String, crate::blocker::BlockCategory)]) -> String {
+    let mut out = String::from("[");
+    for (idx, (host, cat)) in entries.iter().rev().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        let escaped: String = host
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+            .collect();
+        out.push_str(&format!(
+            "{{\"host\":\"{escaped}\",\"category\":\"{}\"}}",
+            cat.as_str()
+        ));
+    }
+    out.push(']');
+    out
+}
+
+async fn write_preflight(stream: &mut TcpStream, cors_origin: Option<&str>) {
+    let cors = cors_origin
+        .map(|o| format!("Access-Control-Allow-Origin: {o}\r\n"))
+        .unwrap_or_default();
     let resp = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Authorization, Content-Type\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    );
+    let _ = stream.write_all(resp.as_bytes()).await;
+    let _ = stream.shutdown().await;
+}
+
+async fn write_json(stream: &mut TcpStream, status: &str, body: &str, cors_origin: Option<&str>) {
+    let cors = cors_origin
+        .map(|o| format!("Access-Control-Allow-Origin: {o}\r\nAccess-Control-Allow-Headers: Authorization, Content-Type\r\n"))
+        .unwrap_or_default();
+    let resp = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{cors}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     let _ = stream.write_all(resp.as_bytes()).await;

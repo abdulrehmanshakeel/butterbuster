@@ -86,6 +86,7 @@ pub struct RuntimeStats {
     pub routing_mode: RoutingModeKind,
     pub circuit_epoch: u64,
     pub kill_switch_engaged: bool,
+    pub blocker_enabled: bool,
     pub active_connections: u64,
     pub bytes_in: u64,
     pub bytes_out: u64,
@@ -102,11 +103,13 @@ impl RuntimeStats {
         counters: &RuntimeCounters,
         ks: KillSwitchStats,
         blk: BlockStats,
+        blocker_enabled: bool,
     ) -> Self {
         Self {
             routing_mode,
             circuit_epoch: counters.circuit_epoch(),
             kill_switch_engaged: ks.engaged,
+            blocker_enabled,
             active_connections: counters.active_connections(),
             bytes_in: counters.bytes_in(),
             bytes_out: counters.bytes_out(),

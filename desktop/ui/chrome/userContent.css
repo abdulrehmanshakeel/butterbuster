@@ -1,0 +1,29 @@
+/* ButterBuster Minimalist Dark New Tab & Private Browsing Surface */
+@-moz-document url("about:newtab"), url("about:home"), url("about:privatebrowsing") {
+  body, html {
+    background-color: #0B1220 !important;
+    color: #F9FAFB !important;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  }
+
+  .search-wrapper input, .search-handoff-button {
+    background-color: #111827 !important;
+    color: #F9FAFB !important;
+    border: 1px solid #273244 !important;
+    border-radius: 10px !important;
+  }
+
+  .search-wrapper input:focus, .search-handoff-button:focus {
+    border-color: #F59E0B !important;
+    outline: none !important;
+  }
+
+  /* Remove non-essential telemetry/discovery cards */
+  .outer-wrapper .ds-outer-wrapper,
+  .promo,
+  .info-border,
+  .onboardingContainer,
+  .personalize-button {
+    display: none !important;
+  }
+}

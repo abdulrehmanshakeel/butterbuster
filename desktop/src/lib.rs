@@ -7,5 +7,5 @@ pub mod runtime;
 
 pub use job::JobGuard;
 pub use lifecycle::{DesktopConfig, DesktopError, DesktopSession};
-pub use profile::EphemeralProfile;
+pub use profile::{ui_bundle_size_bytes, EphemeralProfile};
 pub use runtime::{launch_runtime, locate_runtime_binary};

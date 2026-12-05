@@ -97,14 +97,22 @@ fn main() {
         );
 
         if has_runtime {
-            if let Ok(session) = tokio::task::spawn_blocking(move || {
-                let _ = session.wait_for_runtime();
-                session
-            })
-            .await
-            {
-                session.shutdown().await;
+            let mut last_shred = session.engine().shred_epoch();
+            loop {
+                match session.try_wait_runtime() {
+                    Ok(Some(_)) | Err(_) => break,
+                    Ok(None) => {}
+                }
+                let cur_shred = session.engine().shred_epoch();
+                if cur_shred != last_shred {
+                    if session.shred_and_relaunch().await.is_err() {
+                        break;
+                    }
+                    last_shred = session.engine().shred_epoch();
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
             }
+            session.shutdown().await;
         } else {
             eprintln!(
                 "No portable Gecko runtime found; running engine-only (set BUTTERBUSTER_RUNTIME_PATH or place runtime/firefox/firefox.exe)."

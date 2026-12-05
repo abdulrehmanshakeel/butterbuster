@@ -1,8 +1,8 @@
 pub mod updater;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::RwLock;
 
 use crate::error::CoreError;
@@ -10,6 +10,7 @@ use crate::error::CoreError;
 const STARTER_BBBL: &[u8] = include_bytes!("../../../assets/blocklists/starter.bbbl");
 const BBBL_MAGIC: &[u8; 4] = b"BBBL";
 const BBBL_VERSION: u8 = 1;
+const MAX_RECENT_BLOCKED: usize = 20;
 
 /// Category assigned to a blocked domain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -21,6 +22,14 @@ pub enum BlockCategory {
 }
 
 impl BlockCategory {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ad => "ad",
+            Self::Tracker => "tracker",
+            Self::Malware => "malware",
+        }
+    }
+
     fn from_u8(val: u8) -> Result<Self, CoreError> {
         match val {
             0 => Ok(Self::Ad),
@@ -123,6 +132,8 @@ impl BlocklistTable {
 #[derive(Debug)]
 pub struct DomainBlocker {
     table: RwLock<BlocklistTable>,
+    enabled: AtomicBool,
+    recent_blocked: RwLock<VecDeque<(String, BlockCategory)>>,
     total_checked: AtomicU64,
     blocked_ads: AtomicU64,
     blocked_trackers: AtomicU64,
@@ -130,6 +141,18 @@ pub struct DomainBlocker {
 }
 
 impl DomainBlocker {
+    fn with_table(table: BlocklistTable) -> Self {
+        Self {
+            table: RwLock::new(table),
+            enabled: AtomicBool::new(true),
+            recent_blocked: RwLock::new(VecDeque::with_capacity(MAX_RECENT_BLOCKED)),
+            total_checked: AtomicU64::new(0),
+            blocked_ads: AtomicU64::new(0),
+            blocked_trackers: AtomicU64::new(0),
+            blocked_malware: AtomicU64::new(0),
+        }
+    }
+
     /// Loads the bundled compact starter blocklist (`assets/blocklists/starter.bbbl`).
     pub fn starter() -> Result<Self, CoreError> {
         Self::from_bbbl(STARTER_BBBL)
@@ -137,13 +160,7 @@ impl DomainBlocker {
 
     /// Creates an empty blocker (allows everything until populated).
     pub fn empty() -> Self {
-        Self {
-            table: RwLock::new(BlocklistTable::default()),
-            total_checked: AtomicU64::new(0),
-            blocked_ads: AtomicU64::new(0),
-            blocked_trackers: AtomicU64::new(0),
-            blocked_malware: AtomicU64::new(0),
-        }
+        Self::with_table(BlocklistTable::default())
     }
 
     /// Decodes a `BBBL` v1 compressed binary blocklist into the arena table.
@@ -183,13 +200,7 @@ impl DomainBlocker {
             return Err(CoreError::BlocklistError("BBBL entry count mismatch"));
         }
 
-        Ok(Self {
-            table: RwLock::new(BlocklistTable::from_sorted_pairs(pairs)),
-            total_checked: AtomicU64::new(0),
-            blocked_ads: AtomicU64::new(0),
-            blocked_trackers: AtomicU64::new(0),
-            blocked_malware: AtomicU64::new(0),
-        })
+        Ok(Self::with_table(BlocklistTable::from_sorted_pairs(pairs)))
     }
 
     /// Builds a blocker directly from `(domain, category)` items.
@@ -197,18 +208,23 @@ impl DomainBlocker {
     where
         I: IntoIterator<Item = (String, BlockCategory)>,
     {
-        Self {
-            table: RwLock::new(BlocklistTable::from_sorted_pairs(items)),
-            total_checked: AtomicU64::new(0),
-            blocked_ads: AtomicU64::new(0),
-            blocked_trackers: AtomicU64::new(0),
-            blocked_malware: AtomicU64::new(0),
-        }
+        Self::with_table(BlocklistTable::from_sorted_pairs(items))
+    }
+
+    pub fn set_enabled(&self, enabled: bool) {
+        self.enabled.store(enabled, Ordering::Release);
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.enabled.load(Ordering::Acquire)
     }
 
     /// Checks whether `host` (or any parent domain) is blocked and updates live counters.
     pub fn check(&self, host: &str) -> Option<BlockCategory> {
         self.total_checked.fetch_add(1, Ordering::Relaxed);
+        if !self.is_enabled() {
+            return None;
+        }
         let normalized = normalize_host(host)?;
         let guard = self.table.read().ok()?;
         let cat = guard.match_host_or_parent(&normalized)?;
@@ -223,7 +239,28 @@ impl DomainBlocker {
                 self.blocked_malware.fetch_add(1, Ordering::Relaxed);
             }
         }
+        if let Ok(mut recent) = self.recent_blocked.write() {
+            if recent.len() >= MAX_RECENT_BLOCKED {
+                recent.pop_front();
+            }
+            recent.push_back((normalized, cat));
+        }
         Some(cat)
+    }
+
+    /// Returns the most recent blocked `(host, category)` entries held in RAM.
+    pub fn recent_blocked(&self) -> Vec<(String, BlockCategory)> {
+        self.recent_blocked
+            .read()
+            .map(|q| q.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Clears the in-memory recent blocked host ring buffer (called on `shred_state`).
+    pub fn clear_recent(&self) {
+        if let Ok(mut recent) = self.recent_blocked.write() {
+            recent.clear();
+        }
     }
 
     /// Atomically swaps in a validated replacement blocklist without dropping service on error.
