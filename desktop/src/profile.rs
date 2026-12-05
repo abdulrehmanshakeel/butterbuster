@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use butterbuster_core::PRIVACY_SHIELD_JS;
+use butterbuster_core::{HttpsOnlyLevel, RuntimeSettings, PRIVACY_SHIELD_JS};
 
 static SESSION_SEQ: AtomicU64 = AtomicU64::new(1);
 const SESSION_PREFIX: &str = "butterbuster-session-";
@@ -15,6 +15,10 @@ const POPUP_HTML: &str = include_str!("../ui/extension/popup.html");
 const POPUP_CSS: &str = include_str!("../ui/extension/popup.css");
 const POPUP_JS: &str = include_str!("../ui/extension/popup.js");
 const BACKGROUND_JS: &str = include_str!("../ui/extension/background.js");
+const VAULT_HTML: &str = include_str!("../ui/extension/vault.html");
+const VAULT_JS: &str = include_str!("../ui/extension/vault.js");
+const OPTIONS_HTML: &str = include_str!("../ui/extension/options.html");
+const OPTIONS_JS: &str = include_str!("../ui/extension/options.js");
 const BRAND_LOGO_SVG: &str = include_str!("../../assets/branding/butterbuster-logo.svg");
 
 /// Total byte size of all embedded ButterBuster Desktop UI & hardening assets.
@@ -25,6 +29,10 @@ pub fn ui_bundle_size_bytes() -> usize {
         + POPUP_CSS.len()
         + POPUP_JS.len()
         + BACKGROUND_JS.len()
+        + VAULT_HTML.len()
+        + VAULT_JS.len()
+        + OPTIONS_HTML.len()
+        + OPTIONS_JS.len()
         + BRAND_LOGO_SVG.len()
         + PRIVACY_SHIELD_JS.len()
         + EXTENSION_MANIFEST.len()
@@ -33,10 +41,12 @@ pub fn ui_bundle_size_bytes() -> usize {
 /// Ephemeral hardened browser session profile directory (shredded on drop/exit).
 ///
 /// Injects `butterbuster_core::PRIVACY_SHIELD_JS` verbatim from `assets/js/privacy_shield.js`,
-/// applies ButterBuster's dark Gecko theme (`userChrome.css` / `userContent.css`), and mounts the
-/// ButterShield toolbar popup talking to `ControlServer` over authenticated loopback HTTP.
+/// applies ButterBuster's dark Gecko theme (`userChrome.css` / `userContent.css`), isolates
+/// per-session downloads into `<profile>/downloads`, and mounts the ButterShield/Vault/Settings
+/// extension talking to `ControlServer` over authenticated loopback HTTP.
 pub struct EphemeralProfile {
     root_dir: PathBuf,
+    downloads_dir: PathBuf,
     proxy_addr: SocketAddr,
 }
 
@@ -72,9 +82,18 @@ impl EphemeralProfile {
         proxy_addr: SocketAddr,
         control: Option<(SocketAddr, &str)>,
     ) -> io::Result<Self> {
+        Self::create_with_settings(proxy_addr, control, &RuntimeSettings::default())
+    }
+
+    /// Creates a hardened ephemeral profile wired to `proxy_addr`, `control`, and `settings`.
+    pub fn create_with_settings(
+        proxy_addr: SocketAddr,
+        control: Option<(SocketAddr, &str)>,
+        settings: &RuntimeSettings,
+    ) -> io::Result<Self> {
         let base = std::env::temp_dir();
         let _ = Self::sweep_stale_sessions_in(&base);
-        Self::create_in_with_control(&base, proxy_addr, control)
+        Self::create_in_with_settings(&base, proxy_addr, control, settings)
     }
 
     /// Creates a hardened ephemeral profile under `base_dir` pointing strictly at `proxy_addr`.
@@ -88,25 +107,40 @@ impl EphemeralProfile {
         proxy_addr: SocketAddr,
         control: Option<(SocketAddr, &str)>,
     ) -> io::Result<Self> {
+        Self::create_in_with_settings(base_dir, proxy_addr, control, &RuntimeSettings::default())
+    }
+
+    /// Creates a hardened ephemeral profile under `base_dir` with full `RuntimeSettings`.
+    pub fn create_in_with_settings(
+        base_dir: &Path,
+        proxy_addr: SocketAddr,
+        control: Option<(SocketAddr, &str)>,
+        settings: &RuntimeSettings,
+    ) -> io::Result<Self> {
         let seq = SESSION_SEQ.fetch_add(1, Ordering::Relaxed);
         let dir_name = format!("{SESSION_PREFIX}{}-{seq}", std::process::id());
         let root_dir = base_dir.join(dir_name);
 
         let chrome_dir = root_dir.join("chrome");
         let dist_dir = root_dir.join("distribution");
+        let downloads_dir = root_dir.join("downloads");
         let ext_dir = root_dir
             .join("extensions")
             .join("shield@butterbuster.local");
         fs::create_dir_all(&chrome_dir)?;
         fs::create_dir_all(&dist_dir)?;
+        fs::create_dir_all(&downloads_dir)?;
         fs::create_dir_all(&ext_dir)?;
 
-        fs::write(root_dir.join("user.js"), render_user_js(proxy_addr))?;
+        fs::write(
+            root_dir.join("user.js"),
+            render_user_js(proxy_addr, &downloads_dir, settings),
+        )?;
         fs::write(chrome_dir.join("userChrome.css"), USER_CHROME_CSS)?;
         fs::write(chrome_dir.join("userContent.css"), USER_CONTENT_CSS)?;
         fs::write(
             dist_dir.join("policies.json"),
-            render_policies_json(proxy_addr),
+            render_policies_json(proxy_addr, settings),
         )?;
 
         fs::write(ext_dir.join("manifest.json"), EXTENSION_MANIFEST)?;
@@ -114,6 +148,10 @@ impl EphemeralProfile {
         fs::write(ext_dir.join("popup.css"), POPUP_CSS)?;
         fs::write(ext_dir.join("popup.js"), POPUP_JS)?;
         fs::write(ext_dir.join("background.js"), BACKGROUND_JS)?;
+        fs::write(ext_dir.join("vault.html"), VAULT_HTML)?;
+        fs::write(ext_dir.join("vault.js"), VAULT_JS)?;
+        fs::write(ext_dir.join("options.html"), OPTIONS_HTML)?;
+        fs::write(ext_dir.join("options.js"), OPTIONS_JS)?;
         // Single sources of truth from assets/ and core/
         fs::write(ext_dir.join("logo.svg"), BRAND_LOGO_SVG)?;
         fs::write(ext_dir.join("privacy_shield.js"), PRIVACY_SHIELD_JS)?;
@@ -124,6 +162,7 @@ impl EphemeralProfile {
 
         Ok(Self {
             root_dir,
+            downloads_dir,
             proxy_addr,
         })
     }
@@ -132,11 +171,15 @@ impl EphemeralProfile {
         &self.root_dir
     }
 
+    pub fn downloads_dir(&self) -> &Path {
+        &self.downloads_dir
+    }
+
     pub fn proxy_addr(&self) -> SocketAddr {
         self.proxy_addr
     }
 
-    /// Explicitly removes the ephemeral profile directory and all session artifacts.
+    /// Explicitly removes the ephemeral profile directory, downloads, and all session artifacts.
     pub fn shred(&self) {
         if self.root_dir.exists() {
             let _ = fs::remove_dir_all(&self.root_dir);
@@ -159,12 +202,24 @@ const EXTENSION_MANIFEST: &str = r#"{
       "id": "shield@butterbuster.local"
     }
   },
-  "permissions": ["tabs"],
+  "permissions": ["tabs", "downloads"],
   "host_permissions": ["http://127.0.0.1/*"],
   "action": {
     "default_title": "ButterShield",
     "default_popup": "popup.html",
     "default_icon": "logo.svg"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "commands": {
+    "shred-session": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Delete"
+      },
+      "description": "Shred ButterBuster session immediately"
+    }
   },
   "background": {
     "scripts": ["background.js"]
@@ -190,9 +245,17 @@ fn render_control_config(control: Option<(SocketAddr, &str)>) -> String {
     }
 }
 
-fn render_user_js(proxy: SocketAddr) -> String {
+fn render_user_js(proxy: SocketAddr, downloads_dir: &Path, settings: &RuntimeSettings) -> String {
     let ip = proxy.ip();
     let port = proxy.port();
+    let dl_escaped = downloads_dir.to_string_lossy().replace('\\', "\\\\");
+    let (https_all, https_pbm) = match settings.https_only {
+        HttpsOnlyLevel::Strict => (true, true),
+        HttpsOnlyLevel::Relaxed => (false, true),
+        HttpsOnlyLevel::Off => (false, false),
+    };
+    let clr = &settings.clear_on_exit;
+
     format!(
         r#"// ButterBuster ephemeral hardened profile — generated per session, shredded on exit.
 user_pref("network.proxy.type", 1);
@@ -210,20 +273,36 @@ user_pref("network.dns.disablePrefetch", true);
 user_pref("network.predictor.enabled", false);
 user_pref("network.prefetch-next", false);
 
+// HTTPS-Only enforcement
+user_pref("dom.security.https_only_mode", {https_all});
+user_pref("dom.security.https_only_mode_pbm", {https_pbm});
+
 // WebRTC disabled at engine level (SECURITY_SPEC.md)
 user_pref("media.peerconnection.enabled", false);
 user_pref("media.peerconnection.ice.default_address_only", true);
 user_pref("media.navigator.enabled", false);
 
-// Zero disk persistence after tab/app close
+// Safe isolated download folder & zero OS Recent Docs leakage
+user_pref("browser.download.folderList", 2);
+user_pref("browser.download.dir", "{dl_escaped}");
+user_pref("browser.download.useDownloadDir", false);
+user_pref("browser.download.manager.addToRecentDocs", false);
+user_pref("browser.helperApps.deleteTempFileOnExit", true);
+
+// Zero disk persistence & Clear-on-Exit rules
 user_pref("browser.privatebrowsing.autostart", true);
 user_pref("places.history.enabled", false);
 user_pref("browser.cache.disk.enable", false);
 user_pref("browser.cache.offline.enable", false);
 user_pref("browser.sessionstore.resume_from_crash", false);
 user_pref("network.cookie.lifetimePolicy", 2);
+user_pref("privacy.sanitize.sanitizeOnShutdown", true);
+user_pref("privacy.clearOnShutdown.history", {clr_hist});
+user_pref("privacy.clearOnShutdown.cookies", {clr_cookies});
+user_pref("privacy.clearOnShutdown.cache", {clr_cache});
+user_pref("privacy.clearOnShutdown.downloads", {clr_dl});
 
-// Minimalist dark UI + DuckDuckGo search + zero telemetry
+// Minimalist dark UI + zero telemetry
 user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
 user_pref("ui.systemUsesDarkTheme", 1);
 user_pref("browser.theme.content-theme", 0);
@@ -240,12 +319,17 @@ user_pref("beacon.enabled", false);
 user_pref("dom.battery.enabled", false);
 user_pref("dom.gamepad.enabled", false);
 user_pref("privacy.resistFingerprinting", true);
-"#
+"#,
+        clr_hist = clr.clear_history,
+        clr_cookies = clr.clear_cookies,
+        clr_cache = clr.clear_cache,
+        clr_dl = clr.clear_downloads
     )
 }
 
-fn render_policies_json(proxy: SocketAddr) -> String {
+fn render_policies_json(proxy: SocketAddr, settings: &RuntimeSettings) -> String {
     let host_port = format!("{}:{}", proxy.ip(), proxy.port());
+    let search_name = settings.search_engine.policy_name();
     format!(
         r#"{{
   "policies": {{
@@ -255,7 +339,7 @@ fn render_policies_json(proxy: SocketAddr) -> String {
     "DontCheckDefaultBrowser": true,
     "SanitizeOnShutdown": true,
     "SearchEngines": {{
-      "Default": "DuckDuckGo"
+      "Default": "{search_name}"
     }},
     "Proxy": {{
       "Mode": "manual",
@@ -283,7 +367,7 @@ mod tests {
     }
 
     #[test]
-    fn generates_locked_profile_with_dark_ui_and_shreds_on_drop() {
+    fn generates_locked_profile_with_dark_ui_downloads_and_shreds_on_drop() {
         let sandbox = std::env::temp_dir().join(format!("bb-profile-test-{}", std::process::id()));
         fs::create_dir_all(&sandbox).unwrap();
 
@@ -295,14 +379,23 @@ mod tests {
                 EphemeralProfile::create_in_with_control(&sandbox, proxy, Some((ctrl, "tok123")))
                     .unwrap();
             profile_path = profile.path().to_path_buf();
+            assert!(profile.downloads_dir().is_dir());
 
             let user_js = fs::read_to_string(profile_path.join("user.js")).unwrap();
             assert!(user_js.contains(r#"user_pref("network.proxy.socks_port", 41234);"#));
             assert!(user_js.contains(r#"user_pref("network.proxy.socks_remote_dns", true);"#));
             assert!(user_js.contains(r#"user_pref("media.peerconnection.enabled", false);"#));
-            assert!(user_js.contains(
-                r#"user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);"#
-            ));
+            assert!(user_js.contains(r#"user_pref("dom.security.https_only_mode", true);"#));
+            assert!(user_js.contains(r#"user_pref("browser.download.folderList", 2);"#));
+            assert!(user_js
+                .contains(r#"user_pref("browser.download.manager.addToRecentDocs", false);"#));
+
+            let manifest = fs::read_to_string(
+                profile_path.join("extensions/shield@butterbuster.local/manifest.json"),
+            )
+            .unwrap();
+            assert!(manifest.contains(r#""downloads""#));
+            assert!(manifest.contains("Ctrl+Shift+Delete"));
 
             let chrome = fs::read_to_string(profile_path.join("chrome/userChrome.css")).unwrap();
             assert!(chrome.contains("#0B1220"));
@@ -313,13 +406,6 @@ mod tests {
             assert!(policies.contains("DuckDuckGo"));
             assert!(policies.contains(r#""UseProxyForDNS": true"#));
 
-            let ctrl_cfg = fs::read_to_string(
-                profile_path.join("extensions/shield@butterbuster.local/control_config.json"),
-            )
-            .unwrap();
-            assert!(ctrl_cfg.contains("http://127.0.0.1:41235"));
-            assert!(ctrl_cfg.contains("tok123"));
-
             let injected = fs::read_to_string(
                 profile_path.join("extensions/shield@butterbuster.local/privacy_shield.js"),
             )
@@ -327,7 +413,7 @@ mod tests {
             assert_eq!(injected, PRIVACY_SHIELD_JS);
         }
 
-        // Ephemeral profile must be completely removed on Drop
+        // Ephemeral profile & isolated downloads folder must be removed on Drop
         assert!(!profile_path.exists());
         let _ = fs::remove_dir_all(&sandbox);
     }

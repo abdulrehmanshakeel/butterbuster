@@ -3,7 +3,7 @@ pub mod doh;
 pub mod wire;
 
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use crate::config::DohEndpoint;
@@ -21,11 +21,14 @@ pub trait DnsResolver: Send + Sync {
         host: &'a str,
         port: u16,
     ) -> BoxFuture<'a, Result<Vec<SocketAddr>, CoreError>>;
+
+    /// Updates upstream DoH endpoints at runtime when supported by the resolver.
+    fn set_endpoints(&self, _endpoints: Vec<DohEndpoint>) {}
 }
 
 /// Fail-closed DoH resolver backed by an in-memory cache and kill switch.
 pub struct DohResolver<T: DohTransport = RustlsDohTransport> {
-    endpoints: Vec<DohEndpoint>,
+    endpoints: RwLock<Vec<DohEndpoint>>,
     doh_timeout: Duration,
     trip_on_failure: bool,
     cache: Arc<DnsCache>,
@@ -64,7 +67,7 @@ impl<T: DohTransport> DohResolver<T> {
         transport: T,
     ) -> Self {
         Self {
-            endpoints,
+            endpoints: RwLock::new(endpoints),
             doh_timeout,
             trip_on_failure,
             cache,
@@ -74,14 +77,15 @@ impl<T: DohTransport> DohResolver<T> {
     }
 
     async fn query_doh_endpoints(&self, domain: &str) -> Result<(Vec<IpAddr>, u64), CoreError> {
-        if self.endpoints.is_empty() {
+        let endpoints = self.endpoints.read().map(|g| g.clone()).unwrap_or_default();
+        if endpoints.is_empty() {
             return Err(CoreError::DnsFailed("no DoH endpoints configured"));
         }
 
         let query_a = build_query(domain, RecordType::A)?;
         let query_aaaa = build_query(domain, RecordType::Aaaa)?;
 
-        for endpoint in &self.endpoints {
+        for endpoint in &endpoints {
             if let Ok(raw) = self
                 .transport
                 .exchange(endpoint, &query_a, self.doh_timeout)
@@ -107,6 +111,13 @@ impl<T: DohTransport> DohResolver<T> {
 }
 
 impl<T: DohTransport + 'static> DnsResolver for DohResolver<T> {
+    fn set_endpoints(&self, endpoints: Vec<DohEndpoint>) {
+        if let Ok(mut guard) = self.endpoints.write() {
+            *guard = endpoints;
+        }
+        self.cache.clear();
+    }
+
     fn resolve_host<'a>(
         &'a self,
         host: &'a str,

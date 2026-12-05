@@ -22,7 +22,10 @@ pub use blocker::updater::{
     parse_filter_list, BlocklistUpdater, RustlsUpdateTransport, UpdateTransport,
 };
 pub use blocker::{BlockCategory, BlockStats, DomainBlocker};
-pub use config::{DohEndpoint, DohProvider, ProxyConfig};
+pub use config::{
+    parse_doh_endpoints, ClearOnExitRules, DohEndpoint, DohProvider, HttpsOnlyLevel, ProxyConfig,
+    RuntimeSettings, SearchEngine,
+};
 pub use control::ControlServer;
 pub use dns::cache::DnsCache;
 pub use dns::doh::{DohTransport, RustlsDohTransport};

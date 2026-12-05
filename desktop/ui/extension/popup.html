@@ -20,6 +20,15 @@
     </div>
   </header>
 
+  <section id="dl-warning" class="card warn hidden">
+    <div class="label">Executable Download Paused</div>
+    <p id="dl-filename" class="sub"></p>
+    <div class="actions">
+      <button id="dl-keep" class="btn gold">Allow</button>
+      <button id="dl-drop" class="btn alert">Cancel &amp; Delete</button>
+    </div>
+  </section>
+
   <section class="card">
     <div class="row between">
       <span class="label">Routing Mode</span>
@@ -54,9 +63,14 @@
     </ul>
   </section>
 
+  <nav class="nav-links">
+    <button id="open-vault" class="link-btn">Bookmarks Vault</button>
+    <button id="open-settings" class="link-btn">Settings</button>
+  </nav>
+
   <footer class="actions">
     <button id="rotate-btn" class="btn gold">Rotate Circuit</button>
-    <button id="shred-btn" class="btn alert">Shred Session</button>
+    <button id="shred-btn" class="btn alert" title="Ctrl+Shift+Delete">Shred Session</button>
   </footer>
 
   <p id="msg" class="msg" aria-live="polite"></p>

@@ -82,9 +82,16 @@ pub struct DesktopSession {
 }
 
 impl DesktopSession {
-    /// Starts `butterbuster-core` and launches the hardened runtime (if configured).
+    /// Starts `butterbuster-core` with encrypted vault storage under `%LOCALAPPDATA%\ButterBuster\vault.bbv1`
+    /// (created on disk ONLY when the user explicitly saves the encrypted vault).
     pub async fn start(cfg: DesktopConfig) -> Result<Self, DesktopError> {
         let engine = Arc::new(ButterBusterEngine::new(cfg.proxy_config.clone())?);
+        if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+            let vault_file = PathBuf::from(local_app)
+                .join("ButterBuster")
+                .join("vault.bbv1");
+            engine.set_vault_path(Some(vault_file));
+        }
         Self::start_with_engine(engine, cfg).await
     }
 
@@ -109,7 +116,8 @@ impl DesktopSession {
         };
 
         let ctrl_pair = control.as_ref().map(|c| (c.local_addr(), c.bearer_token()));
-        let profile = EphemeralProfile::create_with_control(proxy_addr, ctrl_pair)?;
+        let settings = engine.settings();
+        let profile = EphemeralProfile::create_with_settings(proxy_addr, ctrl_pair, &settings)?;
         let child = match cfg.runtime_binary.as_deref() {
             Some(bin) => Some(launch_runtime(
                 bin,
@@ -186,7 +194,8 @@ impl DesktopSession {
             .as_ref()
             .map(|c| (c.local_addr(), c.bearer_token()));
 
-        self.profile = EphemeralProfile::create_with_control(proxy_addr, ctrl_pair)?;
+        let settings = self.engine.settings();
+        self.profile = EphemeralProfile::create_with_settings(proxy_addr, ctrl_pair, &settings)?;
         if let Some(bin) = self.runtime_binary.as_deref() {
             self.child = Some(launch_runtime(
                 bin,

@@ -1,17 +1,23 @@
+use std::fs;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
 use zeroize::Zeroizing;
 
 use crate::auth::AuthState;
+use crate::blocker::updater::{BlocklistUpdater, RustlsUpdateTransport, UpdateTransport};
 use crate::blocker::{BlockCategory, DomainBlocker};
-use crate::config::ProxyConfig;
+use crate::config::{parse_doh_endpoints, ProxyConfig, RuntimeSettings};
 use crate::dns::cache::DnsCache;
 use crate::dns::{DnsResolver, DohResolver};
 use crate::error::CoreError;
 use crate::kill_switch::KillSwitch;
 use crate::proxy::ProxyServer;
-use crate::routing::{RoutingController, RoutingMode, RoutingModeKind};
+use crate::routing::{
+    BridgeConfig, PluggableTransport, RoutingController, RoutingMode, RoutingModeKind,
+};
 use crate::sanitizer::{sanitize_url, SanitizeResult};
 use crate::stats::{RuntimeCounters, RuntimeStats};
 use crate::vault::{open_vault, seal_vault};
@@ -26,6 +32,9 @@ pub struct ButterBusterEngine {
     counters: Arc<RuntimeCounters>,
     routing: Arc<RoutingController>,
     resolver: Arc<dyn DnsResolver>,
+    settings: RwLock<RuntimeSettings>,
+    vault_path: RwLock<Option<PathBuf>>,
+    update_transport: RwLock<Option<Arc<dyn UpdateTransport>>>,
     shred_epoch: AtomicU64,
 }
 
@@ -76,6 +85,9 @@ impl ButterBusterEngine {
             counters,
             routing,
             resolver,
+            settings: RwLock::new(RuntimeSettings::default()),
+            vault_path: RwLock::new(None),
+            update_transport: RwLock::new(None),
             shred_epoch: AtomicU64::new(0),
         }
     }
@@ -172,6 +184,142 @@ impl ButterBusterEngine {
         sealed: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, CoreError> {
         open_vault(passphrase, sealed)
+    }
+
+    /// Configures an optional disk path where ONLY encrypted (`BBV1`) vault bytes may be saved.
+    pub fn set_vault_path(&self, path: Option<PathBuf>) {
+        if let Ok(mut guard) = self.vault_path.write() {
+            *guard = path;
+        }
+    }
+
+    pub fn has_persisted_vault(&self) -> bool {
+        self.vault_path
+            .read()
+            .ok()
+            .and_then(|g| g.as_ref().map(|p| p.is_file()))
+            .unwrap_or(false)
+    }
+
+    /// Encrypts `plaintext` with Argon2id + AES-256-GCM and persists the ciphertext if `vault_path` is set.
+    pub fn seal_and_store_vault(
+        &self,
+        passphrase: &[u8],
+        plaintext: &[u8],
+    ) -> Result<(Vec<u8>, bool), CoreError> {
+        let sealed = seal_vault(passphrase, plaintext)?;
+        let maybe_path = self.vault_path.read().ok().and_then(|g| g.clone());
+        let saved = if let Some(path) = maybe_path {
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&path, &sealed)?;
+            true
+        } else {
+            false
+        };
+        Ok((sealed, saved))
+    }
+
+    /// Opens either explicit `sealed_opt` bytes or the persisted encrypted `vault_path` file.
+    pub fn open_stored_or_given_vault(
+        &self,
+        passphrase: &[u8],
+        sealed_opt: Option<&[u8]>,
+    ) -> Result<Zeroizing<Vec<u8>>, CoreError> {
+        if let Some(bytes) = sealed_opt {
+            return open_vault(passphrase, bytes);
+        }
+        let path = self
+            .vault_path
+            .read()
+            .ok()
+            .and_then(|g| g.clone())
+            .ok_or(CoreError::VaultError("no persisted vault file configured"))?;
+        let bytes = fs::read(path).map_err(|_| CoreError::VaultError("vault file not found"))?;
+        open_vault(passphrase, &bytes)
+    }
+
+    /// Deletes any persisted encrypted vault file from disk.
+    pub fn wipe_persisted_vault(&self) -> Result<(), CoreError> {
+        let maybe_path = self.vault_path.read().ok().and_then(|g| g.clone());
+        if let Some(path) = maybe_path {
+            if path.exists() {
+                fs::remove_file(path)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn settings(&self) -> RuntimeSettings {
+        self.settings.read().map(|g| g.clone()).unwrap_or_default()
+    }
+
+    /// Validates and applies updated runtime settings (custom DoH, search engine, HTTPS-Only, bridge, clear-on-exit).
+    pub fn update_settings(&self, next: RuntimeSettings) -> Result<(), CoreError> {
+        let endpoints = parse_doh_endpoints(&next.doh_url)?;
+        self.resolver.set_endpoints(endpoints);
+
+        if let Some(ref line) = next.bridge_line {
+            let trimmed = line.trim();
+            if !trimmed.is_empty() {
+                let bridge = BridgeConfig::new(trimmed, PluggableTransport::None)?;
+                if matches!(self.routing_mode(), RoutingMode::StealthOnion { .. }) {
+                    self.routing.set_mode(RoutingMode::StealthOnion {
+                        bridge: Some(bridge),
+                    })?;
+                }
+            }
+        }
+
+        if let Ok(mut guard) = self.settings.write() {
+            *guard = next;
+        }
+        Ok(())
+    }
+
+    /// Installs a custom `UpdateTransport` (used by tests to verify offline blocklist updates).
+    pub fn set_update_transport(&self, transport: Arc<dyn UpdateTransport>) {
+        if let Ok(mut guard) = self.update_transport.write() {
+            *guard = Some(transport);
+        }
+    }
+
+    /// Fetches and atomically swaps a remote HTTPS blocklist using the fail-closed DoH + rustls stack.
+    pub async fn update_blocklist_from_url(&self, url: &str) -> Result<usize, CoreError> {
+        struct ArcTransport(Arc<dyn UpdateTransport>);
+        impl UpdateTransport for ArcTransport {
+            fn fetch_https<'a>(
+                &'a self,
+                host: &'a str,
+                port: u16,
+                path: &'a str,
+                fetch_timeout: Duration,
+            ) -> crate::dns::doh::BoxFuture<'a, Result<String, CoreError>> {
+                self.0.fetch_https(host, port, path, fetch_timeout)
+            }
+        }
+
+        let custom = self.update_transport.read().ok().and_then(|g| g.clone());
+        let transport: Arc<dyn UpdateTransport> = custom.unwrap_or_else(|| {
+            Arc::new(RustlsUpdateTransport::new(
+                Arc::clone(&self.resolver),
+                Arc::clone(&self.kill_switch),
+            ))
+        });
+
+        let updater = BlocklistUpdater::new(
+            ArcTransport(transport),
+            Arc::clone(&self.kill_switch),
+            Duration::from_secs(10),
+        );
+        updater
+            .update_from_url(url, BlockCategory::Tracker, &self.blocker)
+            .await
+    }
+
+    pub fn blocklist_domain_count(&self) -> usize {
+        self.blocker.domain_count()
     }
 
     pub fn stats(&self) -> RuntimeStats {

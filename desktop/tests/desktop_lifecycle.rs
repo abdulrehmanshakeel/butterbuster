@@ -200,4 +200,21 @@ async fn desktop_session_routes_via_core_blocks_trackers_and_cleans_up_on_shutdo
     session.shutdown().await;
     assert!(!new_profile_path.exists());
     assert!(engine.dns_cache().is_empty());
+
+    // 6. Verify zero duplicated crypto inside desktop/ui/ or desktop/src/
+    for path in [
+        "src/profile.rs",
+        "src/lifecycle.rs",
+        "ui/extension/vault.js",
+        "ui/extension/popup.js",
+        "ui/extension/options.js",
+        "ui/extension/background.js",
+    ] {
+        let content = std::fs::read_to_string(path).unwrap();
+        assert!(!content.contains("crypto.subtle"));
+        assert!(!content.contains("SubtleCrypto"));
+        assert!(!content.contains("argon2::"));
+        assert!(!content.contains("aes_gcm::"));
+        assert!(!content.contains("Aes256Gcm::"));
+    }
 }

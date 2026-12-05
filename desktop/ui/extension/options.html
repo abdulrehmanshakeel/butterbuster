@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ButterBuster — Privacy &amp; Core Settings</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body class="page">
+  <header class="top">
+    <div class="brand">
+      <img src="logo.svg" alt="" width="24" height="24">
+      <div>
+        <h1>ButterBuster Settings</h1>
+        <span class="pill safe">Powered by butterbuster-core</span>
+      </div>
+    </div>
+    <a href="vault.html" class="sub">Bookmarks Vault</a>
+  </header>
+
+  <section class="card">
+    <h2>Search &amp; Transport</h2>
+    <div class="field">
+      <label for="search-engine">Default Search Engine</label>
+      <select id="search-engine">
+        <option value="duckduckgo">DuckDuckGo</option>
+        <option value="startpage">Startpage</option>
+        <option value="brave">Brave Search</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="https-only">HTTPS-Only Level</label>
+      <select id="https-only">
+        <option value="strict">Strict (All Windows)</option>
+        <option value="relaxed">Private Mode Only</option>
+        <option value="off">Off</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="doh-url">Custom DoH URL (Preset or literal IP https://&lt;ip&gt;/dns-query)</label>
+      <input id="doh-url" type="text" value="https://1.1.1.1/dns-query">
+    </div>
+    <div class="field">
+      <label for="bridge-line">Stealth Bridge Line (optional obfs4/snowflake/webtunnel)</label>
+      <textarea id="bridge-line" rows="2" placeholder="obfs4 192.0.2.55:443 ..."></textarea>
+    </div>
+    <button id="save-settings" class="btn gold">Save Core Settings</button>
+  </section>
+
+  <section class="card">
+    <div class="row between">
+      <div>
+        <h2>Blocklist Updater</h2>
+        <p class="sub">Loaded domains: <strong id="dom-count">0</strong></p>
+      </div>
+      <button id="update-now" class="btn sec" style="flex:0 0 auto;padding:6px 12px">Update Now</button>
+    </div>
+    <div class="field" style="margin-top:8px">
+      <label for="blocklist-url">HTTPS Filter List URL (routed via DoH + rustls)</label>
+      <input id="blocklist-url" type="url" placeholder="https://example.org/hosts.txt">
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Clear-on-Exit Rules</h2>
+    <div class="checks">
+      <label><input type="checkbox" id="c-history" checked> History</label>
+      <label><input type="checkbox" id="c-cookies" checked> Cookies</label>
+      <label><input type="checkbox" id="c-cache" checked> Cache</label>
+      <label><input type="checkbox" id="c-downloads" checked> Downloads List</label>
+      <label><input type="checkbox" id="c-vault" checked> Vault RAM Keys</label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Keyboard Shortcuts</h2>
+    <div class="shortcuts">
+      <span><kbd>Ctrl+T</kbd> New Tab</span>
+      <span><kbd>Ctrl+W</kbd> Close Tab</span>
+      <span><kbd>Ctrl+L</kbd> Focus URL Bar</span>
+      <span><kbd>Ctrl+F</kbd> Find in Page</span>
+      <span><kbd>Ctrl++ / -</kbd> Zoom In / Out</span>
+      <span><kbd>Ctrl+Shift+Del</kbd> Shred Session</span>
+    </div>
+  </section>
+
+  <p id="msg" class="msg" aria-live="polite"></p>
+  <script src="options.js"></script>
+</body>
+</html>

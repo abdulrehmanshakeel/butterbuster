@@ -3,6 +3,7 @@
 
   const api = globalThis.browser || globalThis.chrome;
   let cfgPromise = null;
+  let currentWarnId = null;
 
   async function getConfig() {
     if (!cfgPromise) {
@@ -83,12 +84,45 @@
     }
   }
 
+  async function refreshDownloads() {
+    if (!api || !api.runtime || !api.runtime.sendMessage) return;
+    try {
+      const list = await api.runtime.sendMessage({ type: "get_download_warnings" });
+      const box = document.getElementById("dl-warning");
+      if (Array.isArray(list) && list.length > 0) {
+        currentWarnId = list[0].id;
+        document.getElementById("dl-filename").textContent =
+          `Executable blocked for review: ${list[0].name}`;
+        box.classList.remove("hidden");
+      } else {
+        currentWarnId = null;
+        box.classList.add("hidden");
+      }
+    } catch (_) {
+      // Ignore if background worker not ready
+    }
+  }
+
   async function refresh() {
     try {
       const stats = await callControl("GET", "/stats");
       renderStats(stats);
     } catch (_) {
       setMsg("Control API unavailable");
+    }
+    await refreshDownloads();
+  }
+
+  async function triggerShred() {
+    try {
+      await callControl("POST", "/shred", "");
+      if (api && api.runtime && api.runtime.sendMessage) {
+        api.runtime.sendMessage({ type: "shred_tabs" }).catch(() => {});
+      }
+      setMsg("Session shredded");
+      await refresh();
+    } catch (_) {
+      setMsg("Shred failed");
     }
   }
 
@@ -127,16 +161,32 @@
     }
   });
 
-  document.getElementById("shred-btn").addEventListener("click", async () => {
-    try {
-      await callControl("POST", "/shred", "");
-      if (api && api.runtime && api.runtime.sendMessage) {
-        api.runtime.sendMessage({ type: "shred_tabs" }).catch(() => {});
-      }
-      setMsg("Session shredded");
-      await refresh();
-    } catch (_) {
-      setMsg("Shred failed");
+  document.getElementById("shred-btn").addEventListener("click", triggerShred);
+
+  document.getElementById("dl-keep").addEventListener("click", async () => {
+    if (currentWarnId === null || !api || !api.runtime) return;
+    await api.runtime.sendMessage({ type: "allow_download", id: currentWarnId });
+    await refreshDownloads();
+  });
+
+  document.getElementById("dl-drop").addEventListener("click", async () => {
+    if (currentWarnId === null || !api || !api.runtime) return;
+    await api.runtime.sendMessage({ type: "cancel_download", id: currentWarnId });
+    await refreshDownloads();
+  });
+
+  document.getElementById("open-vault").addEventListener("click", () => {
+    if (api && api.tabs) api.tabs.create({ url: "vault.html" });
+  });
+
+  document.getElementById("open-settings").addEventListener("click", () => {
+    if (api && api.tabs) api.tabs.create({ url: "options.html" });
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey && e.shiftKey && e.key === "Delete") {
+      e.preventDefault();
+      triggerShred();
     }
   });
 

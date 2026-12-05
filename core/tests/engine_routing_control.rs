@@ -241,3 +241,114 @@ async fn multihop_connector_and_control_api_enforce_auth() {
 
     ctrl.shutdown().await;
 }
+
+#[tokio::test]
+async fn control_api_handles_vault_settings_and_blocklist_update() {
+    use butterbuster_core::{SearchEngine, UpdateTransport};
+
+    struct MockListTransport;
+    impl UpdateTransport for MockListTransport {
+        fn fetch_https<'a>(
+            &'a self,
+            _host: &'a str,
+            _port: u16,
+            _path: &'a str,
+            _timeout: Duration,
+        ) -> BoxFuture<'a, Result<String, CoreError>> {
+            Box::pin(async { Ok("0.0.0.0 fresh-ad.test\n0.0.0.0 fresh-tracker.test\n".into()) })
+        }
+    }
+
+    let engine = build_test_engine();
+    let tmp_vault = std::env::temp_dir().join(format!("bb-ctrl-vault-{}.bbv1", std::process::id()));
+    let _ = std::fs::remove_file(&tmp_vault);
+    engine.set_vault_path(Some(tmp_vault.clone()));
+    engine.set_update_transport(Arc::new(MockListTransport));
+
+    let ctrl = ControlServer::start("127.0.0.1:0".parse().unwrap(), Arc::clone(&engine))
+        .await
+        .unwrap();
+    let tok = ctrl.bearer_token().to_string();
+
+    async fn send_http(
+        addr: SocketAddr,
+        tok: &str,
+        method: &str,
+        path: &str,
+        body: &str,
+    ) -> String {
+        let mut s = TcpStream::connect(addr).await.unwrap();
+        let req = format!(
+            "{method} {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {tok}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        s.write_all(req.as_bytes()).await.unwrap();
+        let mut buf = Vec::new();
+        s.read_to_end(&mut buf).await.unwrap();
+        String::from_utf8_lossy(&buf).to_string()
+    }
+
+    // 1. Vault seal & open via ControlServer (passphrase = "pin123", data = "[]")
+    // "pin123" -> base64 "cGluMTIz"; "[{\"t\":\"ok\"}]" -> base64 "W3sidCI6Im9rIn1d"
+    let seal_resp = send_http(
+        ctrl.local_addr(),
+        &tok,
+        "POST",
+        "/vault/seal",
+        r#"{"passphrase_b64":"cGluMTIz","data_b64":"W3sidCI6Im9rIn1d"}"#,
+    )
+    .await;
+    assert!(seal_resp.starts_with("HTTP/1.1 200"));
+    assert!(seal_resp.contains("\"saved\":true"));
+    assert!(tmp_vault.is_file());
+
+    // Wrong passphrase ("bad" -> "YmFk") must fail with 403
+    let bad_open = send_http(
+        ctrl.local_addr(),
+        &tok,
+        "POST",
+        "/vault/open",
+        r#"{"passphrase_b64":"YmFk"}"#,
+    )
+    .await;
+    assert!(bad_open.starts_with("HTTP/1.1 403"));
+
+    // Correct passphrase returns original base64 payload
+    let good_open = send_http(
+        ctrl.local_addr(),
+        &tok,
+        "POST",
+        "/vault/open",
+        r#"{"passphrase_b64":"cGluMTIz"}"#,
+    )
+    .await;
+    assert!(good_open.starts_with("HTTP/1.1 200"));
+    assert!(good_open.contains("W3sidCI6Im9rIn1d"));
+
+    // 2. Settings update (SearchEngine + literal-IP custom DoH + ClearOnExit)
+    let set_resp = send_http(
+        ctrl.local_addr(),
+        &tok,
+        "POST",
+        "/settings",
+        r#"{"search_engine":"startpage","https_only":"strict","doh_url":"https://9.9.9.9/dns-query","clear_downloads":true}"#,
+    )
+    .await;
+    assert!(set_resp.starts_with("HTTP/1.1 200"));
+    assert_eq!(engine.settings().search_engine, SearchEngine::Startpage);
+
+    // 3. Blocklist Update Now
+    let upd_resp = send_http(
+        ctrl.local_addr(),
+        &tok,
+        "POST",
+        "/blocker/update",
+        r#"{"url":"https://lists.butterbuster.test/hosts.txt"}"#,
+    )
+    .await;
+    assert!(upd_resp.starts_with("HTTP/1.1 200"));
+    assert!(upd_resp.contains("\"updated_domains\":2"));
+
+    let _ = std::fs::remove_file(&tmp_vault);
+    ctrl.shutdown().await;
+}

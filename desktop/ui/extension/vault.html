@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ButterBuster — Encrypted Bookmarks Vault</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body class="page">
+  <header class="top">
+    <div class="brand">
+      <img src="logo.svg" alt="" width="24" height="24">
+      <div>
+        <h1>Encrypted Bookmarks Vault</h1>
+        <span id="vault-status" class="pill safe">Argon2id + AES-256-GCM (Rust Core)</span>
+      </div>
+    </div>
+    <a href="options.html" class="sub">Settings</a>
+  </header>
+
+  <section class="card">
+    <div class="field">
+      <label for="passphrase">Vault Passphrase / PIN (never stored; encrypted in Rust core/)</label>
+      <input id="passphrase" type="password" placeholder="Enter passphrase or PIN" autocomplete="off">
+    </div>
+    <div class="actions">
+      <button id="unlock-btn" class="btn gold">Unlock / Decrypt</button>
+      <button id="seal-btn" class="btn sec">Encrypt &amp; Save</button>
+      <button id="wipe-btn" class="btn alert">Wipe Vault</button>
+    </div>
+  </section>
+
+  <section id="vault-body" class="card hidden">
+    <h2>Bookmarks (RAM-Only Until Encrypted)</h2>
+    <div class="field">
+      <label for="bm-title">Title</label>
+      <input id="bm-title" type="text" placeholder="Site title">
+    </div>
+    <div class="field">
+      <label for="bm-url">URL</label>
+      <input id="bm-url" type="url" placeholder="https://example.com">
+    </div>
+    <button id="add-bm" class="btn sec">Add Bookmark</button>
+    <ul id="bm-list" class="recent" style="max-height:240px;margin-top:10px"></ul>
+  </section>
+
+  <p id="msg" class="msg" aria-live="polite"></p>
+  <script src="vault.js"></script>
+</body>
+</html>
