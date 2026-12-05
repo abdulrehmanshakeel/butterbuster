@@ -187,12 +187,34 @@ async fn desktop_session_routes_via_core_blocks_trackers_and_cleans_up_on_shutdo
         assert!(!engine.is_blocker_enabled());
     }
 
-    // 4. shred_and_relaunch wipes old profile + RAM state and creates a fresh profile
+    // 4. Simulate transient profile artifacts (to ensure zero leftover disk files after shred)
+    std::fs::write(profile_path.join("places.sqlite"), b"dummy").unwrap();
+    std::fs::write(profile_path.join("favicons.sqlite"), b"dummy").unwrap();
+    std::fs::write(profile_path.join("cookies.sqlite"), b"dummy").unwrap();
+    std::fs::write(profile_path.join("formhistory.sqlite"), b"dummy").unwrap();
+
+    // Verify per-tab container isolation hooks exist in extension background worker
+    let bg_js = std::fs::read_to_string(
+        profile_path.join("extensions/shield@butterbuster.local/background.js"),
+    )
+    .unwrap();
+    assert!(bg_js.contains("contextualIdentities.create"));
+    assert!(bg_js.contains("contextualIdentities.remove"));
+    assert!(bg_js.contains("tabs.onRemoved"));
+    assert!(bg_js.contains("browsingData.remove"));
+    assert!(bg_js.contains("serviceWorkers: true"));
+    assert!(bg_js.contains("indexedDB: true"));
+
+    // shred_and_relaunch wipes old profile + RAM state and creates a fresh profile
     let mut session = session;
     session.shred_and_relaunch().await.unwrap();
     let new_profile_path = session.profile_dir().to_path_buf();
     assert!(!profile_path.exists());
     assert!(new_profile_path.exists());
+    assert!(!new_profile_path.join("places.sqlite").exists());
+    assert!(!new_profile_path.join("favicons.sqlite").exists());
+    assert!(!new_profile_path.join("cookies.sqlite").exists());
+    assert!(!new_profile_path.join("formhistory.sqlite").exists());
     assert!(engine.dns_cache().is_empty());
     assert!(engine.recent_blocked().is_empty());
 

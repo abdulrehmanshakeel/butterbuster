@@ -60,7 +60,7 @@ pub fn launch_runtime(
     cmd.arg("-no-remote")
         .arg("-profile")
         .arg(profile.path())
-        .arg("-private-window");
+        .arg("-new-window");
 
     if let Some(raw_url) = start_url {
         let trimmed = raw_url.trim();

@@ -6,6 +6,123 @@
 
   const EXEC_RE = /\.(exe|msi|bat|cmd|ps1|vbs|scr|com|pif|hta|jar)(\?|#|$)/i;
   const pausedDownloads = new Map();
+  const tabContainers = new Map();
+  const isolatingTabIds = new Set();
+
+  async function isolateTab(tab) {
+    if (!tab || tab.id === undefined || tab.incognito) return;
+    if (tab.cookieStoreId && tab.cookieStoreId.startsWith("firefox-container-")) {
+      if (!tabContainers.has(tab.id)) {
+        tabContainers.set(tab.id, {
+          cookieStoreId: tab.cookieStoreId,
+          customContainer: true,
+          origins: new Set(),
+        });
+      }
+      return;
+    }
+    if (isolatingTabIds.has(tab.id)) return;
+    if (!api.contextualIdentities || !api.contextualIdentities.create || !api.tabs) {
+      tabContainers.set(tab.id, {
+        cookieStoreId: tab.cookieStoreId || "firefox-default",
+        customContainer: false,
+        origins: new Set(),
+      });
+      return;
+    }
+
+    isolatingTabIds.add(tab.id);
+    try {
+      const name = `BB-${tab.id}-${Date.now().toString(36)}`;
+      const identity = await api.contextualIdentities.create({
+        name,
+        color: "orange",
+        icon: "circle",
+      });
+      const targetUrl =
+        tab.url && tab.url !== "about:blank" && !tab.url.startsWith("about:sessionrestore")
+          ? tab.url
+          : "about:newtab";
+      const created = await api.tabs.create({
+        url: targetUrl,
+        cookieStoreId: identity.cookieStoreId,
+        windowId: tab.windowId,
+        index: tab.index,
+        active: tab.active,
+      });
+      tabContainers.set(created.id, {
+        cookieStoreId: identity.cookieStoreId,
+        customContainer: true,
+        origins: new Set(),
+      });
+      await api.tabs.remove(tab.id).catch(() => {});
+    } catch (_) {
+      tabContainers.set(tab.id, {
+        cookieStoreId: tab.cookieStoreId || "firefox-default",
+        customContainer: false,
+        origins: new Set(),
+      });
+    } finally {
+      isolatingTabIds.delete(tab.id);
+    }
+  }
+
+  async function purgeTabPartition(tabId) {
+    const entry = tabContainers.get(tabId);
+    tabContainers.delete(tabId);
+    if (!entry) return;
+
+    if (api.cookies && api.cookies.getAll && api.cookies.remove) {
+      try {
+        const cookies = await api.cookies.getAll({ storeId: entry.cookieStoreId });
+        for (const c of cookies) {
+          const proto = c.secure ? "https" : "http";
+          const host = c.domain.startsWith(".") ? c.domain.slice(1) : c.domain;
+          await api.cookies
+            .remove({
+              url: `${proto}://${host}${c.path}`,
+              name: c.name,
+              storeId: entry.cookieStoreId,
+            })
+            .catch(() => {});
+        }
+      } catch (_) {}
+    }
+
+    if (api.browsingData && api.browsingData.remove) {
+      if (entry.customContainer) {
+        await api.browsingData
+          .remove(
+            { cookieStoreId: entry.cookieStoreId },
+            {
+              cookies: true,
+              localStorage: true,
+              indexedDB: true,
+              serviceWorkers: true,
+              cache: true,
+            }
+          )
+          .catch(() => {});
+      } else if (entry.origins.size > 0) {
+        await api.browsingData
+          .remove(
+            { origins: Array.from(entry.origins) },
+            {
+              cookies: true,
+              localStorage: true,
+              indexedDB: true,
+              serviceWorkers: true,
+              cache: true,
+            }
+          )
+          .catch(() => {});
+      }
+    }
+
+    if (entry.customContainer && api.contextualIdentities && api.contextualIdentities.remove) {
+      await api.contextualIdentities.remove(entry.cookieStoreId).catch(() => {});
+    }
+  }
 
   async function callShredControl() {
     const cfg = await fetch("control_config.json").then((r) => r.json());
@@ -18,14 +135,53 @@
   async function shredBrowserState() {
     pausedDownloads.clear();
     if (api.downloads && api.downloads.erase) {
-      await api.downloads.erase({});
+      await api.downloads.erase({}).catch(() => {});
+    }
+    if (api.browsingData && api.browsingData.remove) {
+      await api.browsingData
+        .remove(
+          {},
+          {
+            cookies: true,
+            localStorage: true,
+            indexedDB: true,
+            serviceWorkers: true,
+            cache: true,
+            history: true,
+            formData: true,
+            downloads: true,
+          }
+        )
+        .catch(() => {});
     }
     if (api.tabs) {
       const tabs = await api.tabs.query({});
-      const fresh = await api.tabs.create({ url: "about:privatebrowsing" });
+      let fresh;
+      if (api.contextualIdentities && api.contextualIdentities.create) {
+        try {
+          const id = await api.contextualIdentities.create({
+            name: `BB-shred-${Date.now().toString(36)}`,
+            color: "orange",
+            icon: "circle",
+          });
+          fresh = await api.tabs.create({
+            url: "about:newtab",
+            cookieStoreId: id.cookieStoreId,
+          });
+          tabContainers.set(fresh.id, {
+            cookieStoreId: id.cookieStoreId,
+            customContainer: true,
+            origins: new Set(),
+          });
+        } catch (_) {
+          fresh = await api.tabs.create({ url: "about:newtab" });
+        }
+      } else {
+        fresh = await api.tabs.create({ url: "about:newtab" });
+      }
       const toClose = tabs.filter((t) => t.id !== fresh.id).map((t) => t.id);
       if (toClose.length) {
-        await api.tabs.remove(toClose);
+        await api.tabs.remove(toClose).catch(() => {});
       }
     }
   }
@@ -53,6 +209,29 @@
     } catch (_) {
       // Control server offline during shutdown
     }
+  }
+
+  if (api.tabs) {
+    api.tabs.onCreated.addListener((tab) => {
+      isolateTab(tab);
+    });
+    api.tabs.onUpdated.addListener((tabId, changeInfo) => {
+      if (changeInfo.url) {
+        try {
+          const u = new URL(changeInfo.url);
+          if (u.protocol === "http:" || u.protocol === "https:") {
+            const entry = tabContainers.get(tabId);
+            if (entry) entry.origins.add(u.origin);
+          }
+        } catch (_) {}
+      }
+    });
+    api.tabs.onRemoved.addListener((tabId) => {
+      purgeTabPartition(tabId);
+    });
+    api.tabs.query({}).then((tabs) => {
+      for (const tab of tabs) isolateTab(tab);
+    }).catch(() => {});
   }
 
   if (api.downloads && api.downloads.onCreated) {

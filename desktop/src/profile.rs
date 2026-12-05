@@ -202,7 +202,7 @@ const EXTENSION_MANIFEST: &str = r#"{
       "id": "shield@butterbuster.local"
     }
   },
-  "permissions": ["tabs", "downloads"],
+  "permissions": ["tabs", "downloads", "contextualIdentities", "cookies", "browsingData"],
   "host_permissions": ["http://127.0.0.1/*"],
   "action": {
     "default_title": "ButterShield",
@@ -289,18 +289,38 @@ user_pref("browser.download.useDownloadDir", false);
 user_pref("browser.download.manager.addToRecentDocs", false);
 user_pref("browser.helperApps.deleteTempFileOnExit", true);
 
-// Zero disk persistence & Clear-on-Exit rules
-user_pref("browser.privatebrowsing.autostart", true);
+// Per-tab container isolation & strict RAM-only partitioning
+user_pref("privacy.userContext.enabled", true);
+user_pref("privacy.userContext.ui.enabled", true);
+user_pref("privacy.userContext.new_tab_container_on_left_click", false);
+user_pref("privacy.firstparty.isolate", true);
+user_pref("privacy.partition.network_state", true);
+user_pref("network.cookie.cookieBehavior", 5);
+user_pref("network.cookie.lifetimePolicy", 2);
+
+// Zero disk persistence (no history, favicons, disk cache, or form autofill)
+user_pref("browser.privatebrowsing.autostart", false);
 user_pref("places.history.enabled", false);
+user_pref("browser.chrome.site_icons", false);
+user_pref("browser.chrome.favicons", false);
+user_pref("browser.formfill.enable", false);
+user_pref("signon.rememberSignons", false);
+user_pref("extensions.formautofill.addresses.enabled", false);
+user_pref("extensions.formautofill.creditCards.enabled", false);
 user_pref("browser.cache.disk.enable", false);
+user_pref("browser.cache.disk.capacity", 0);
+user_pref("browser.cache.memory.enable", true);
 user_pref("browser.cache.offline.enable", false);
 user_pref("browser.sessionstore.resume_from_crash", false);
-user_pref("network.cookie.lifetimePolicy", 2);
 user_pref("privacy.sanitize.sanitizeOnShutdown", true);
 user_pref("privacy.clearOnShutdown.history", {clr_hist});
 user_pref("privacy.clearOnShutdown.cookies", {clr_cookies});
 user_pref("privacy.clearOnShutdown.cache", {clr_cache});
 user_pref("privacy.clearOnShutdown.downloads", {clr_dl});
+user_pref("privacy.clearOnShutdown.offlineApps", true);
+user_pref("privacy.clearOnShutdown.siteSettings", true);
+user_pref("privacy.clearOnShutdown.sessions", true);
+user_pref("privacy.clearOnShutdown.formdata", true);
 
 // Minimalist dark UI + zero telemetry
 user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
@@ -389,12 +409,24 @@ mod tests {
             assert!(user_js.contains(r#"user_pref("browser.download.folderList", 2);"#));
             assert!(user_js
                 .contains(r#"user_pref("browser.download.manager.addToRecentDocs", false);"#));
+            assert!(user_js.contains(r#"user_pref("privacy.userContext.enabled", true);"#));
+            assert!(user_js.contains(r#"user_pref("privacy.firstparty.isolate", true);"#));
+            assert!(user_js.contains(r#"user_pref("network.cookie.cookieBehavior", 5);"#));
+            assert!(user_js.contains(r#"user_pref("places.history.enabled", false);"#));
+            assert!(user_js.contains(r#"user_pref("browser.chrome.site_icons", false);"#));
+            assert!(user_js.contains(r#"user_pref("browser.chrome.favicons", false);"#));
+            assert!(user_js.contains(r#"user_pref("browser.formfill.enable", false);"#));
+            assert!(user_js.contains(r#"user_pref("browser.cache.disk.enable", false);"#));
+            assert!(user_js.contains(r#"user_pref("browser.cache.disk.capacity", 0);"#));
 
             let manifest = fs::read_to_string(
                 profile_path.join("extensions/shield@butterbuster.local/manifest.json"),
             )
             .unwrap();
             assert!(manifest.contains(r#""downloads""#));
+            assert!(manifest.contains(r#""contextualIdentities""#));
+            assert!(manifest.contains(r#""cookies""#));
+            assert!(manifest.contains(r#""browsingData""#));
             assert!(manifest.contains("Ctrl+Shift+Delete"));
 
             let chrome = fs::read_to_string(profile_path.join("chrome/userChrome.css")).unwrap();

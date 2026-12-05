@@ -114,3 +114,16 @@
   border-radius: 9999px !important;
   padding: 2px 8px !important;
 }
+
+/* Per-tab container isolation badge & top indicator */
+.tabbrowser-tab[usercontextid] .tab-context-line {
+  background-color: var(--bb-safe) !important;
+  height: 2px !important;
+  margin-inline: 8px !important;
+  border-radius: 9999px !important;
+}
+
+#userContext-indicator {
+  color: var(--bb-safe) !important;
+  fill: var(--bb-safe) !important;
+}
