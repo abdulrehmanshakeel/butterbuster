@@ -44,6 +44,21 @@ android {
         compose = true
     }
 
+    bundle {
+        language { enableSplit = true }
+        density { enableSplit = true }
+        abi { enableSplit = true }
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
+        }
+    }
+
     sourceSets {
         getByName("main") {
             // Reuse single-source mipmap launcher icons directly from assets/branding/android/

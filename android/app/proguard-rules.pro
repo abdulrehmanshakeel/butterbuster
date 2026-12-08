@@ -1,4 +1,9 @@
 -keep class com.sun.jna.** { *; }
 -keep class * implements com.sun.jna.** { *; }
 -keep class uniffi.** { *; }
+-keep class org.mozilla.geckoview.** { *; }
+-keep class org.mozilla.gecko.** { *; }
+-keep class com.butterbuster.browser.CoreBridge { *; }
+-keep class com.butterbuster.browser.ButterBusterVpnService { *; }
 -dontwarn java.awt.**
+-dontwarn org.mozilla.geckoview.**

@@ -57,5 +57,8 @@ if ($BuildGradle) {
         } else {
             throw "Neither gradlew.bat nor gradle found. Open android/ in Android Studio or install Gradle + JDK 17."
         }
+        Get-ChildItem -Path "app\build\outputs" -Recurse -Include "*.apk","*.aab" -File -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Host ("Artifact {0}: {1:N2} MB ({2:N0} bytes)" -f $_.Name, ($_.Length / 1MB), $_.Length)
+        }
     } finally { Pop-Location }
 }
