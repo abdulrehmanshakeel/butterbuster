@@ -96,5 +96,17 @@
     }
   });
 
+  document.getElementById("activate-account").addEventListener("click", async () => {
+    const code = document.getElementById("account-code").value.trim();
+    if (!code) return;
+    try {
+      const res = await callControl("POST", "/account/validate", { account_code: code });
+      document.getElementById("account-code").value = res.account_code;
+      setMsg("Anonymous Pro account code verified");
+    } catch (_) {
+      setMsg("Invalid 16-digit account code");
+    }
+  });
+
   loadSettings();
 })();

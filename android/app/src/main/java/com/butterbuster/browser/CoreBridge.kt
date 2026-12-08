@@ -32,5 +32,7 @@ object CoreBridge {
 
     fun setRoutingMode(mode: FfiRoutingMode) = core.setRoutingMode(mode)
 
+    fun validateAccountCode(raw: String): String = core.validateAccountCode(raw)
+
     fun privacyShieldJs(): String = core.privacyShieldJs()
 }

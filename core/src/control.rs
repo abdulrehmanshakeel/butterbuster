@@ -450,6 +450,27 @@ async fn handle_control_conn(
                 }
             }
         }
+        ("POST", "/account/validate") => {
+            let code = json_get_string(body, "account_code").unwrap_or_default();
+            match crate::auth::format_account_code(&code) {
+                Ok(formatted) => {
+                    let json = format!(
+                        "{{\"valid\":true,\"account_code\":\"{}\"}}",
+                        escape_json_str(&formatted)
+                    );
+                    write_json(&mut stream, "200 OK", &json, cors_origin).await;
+                }
+                Err(_) => {
+                    write_json(
+                        &mut stream,
+                        "400 Bad Request",
+                        r#"{"valid":false,"error":"invalid_account_code"}"#,
+                        cors_origin,
+                    )
+                    .await;
+                }
+            }
+        }
         _ => {
             write_json(
                 &mut stream,
