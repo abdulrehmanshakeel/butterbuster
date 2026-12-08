@@ -1,8 +1,11 @@
 package com.butterbuster.browser
 
+import android.content.Intent
+import android.net.VpnService
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -42,14 +45,25 @@ private val AlertRed = Color(0xFFEF4444)
 
 class MainActivity : ComponentActivity() {
     private var activeSession: GeckoSession? = null
+    private var systemDnsShield = false
+
+    private val vpnConsentLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            if (res.resultCode == RESULT_OK) {
+                startVpnService()
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val proxyAddr = CoreBridge.startProxy()
         val runtime = PrivacyGeckoEngine.ensureRuntime(this, proxyAddr)
+        val initialUri = extractViewUrl(intent) ?: "https://duckduckgo.com"
+
         activeSession = PrivacyGeckoEngine.newEphemeralSession(runtime).also {
-            it.loadUri("https://duckduckgo.com")
+            it.loadUri(initialUri)
         }
+        requestVpnPermissionAndStart()
 
         setContent {
             MaterialTheme(
@@ -62,6 +76,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 ButterBusterScreen(
                     initialSession = activeSession!!,
+                    initialUrl = initialUri,
                     onNewSession = {
                         activeSession?.close()
                         val fresh = PrivacyGeckoEngine.newEphemeralSession(runtime)
@@ -69,9 +84,42 @@ class MainActivity : ComponentActivity() {
                         activeSession = fresh
                         fresh
                     },
+                    onToggleSystemDns = { enabled ->
+                        systemDnsShield = enabled
+                        requestVpnPermissionAndStart()
+                    },
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        extractViewUrl(intent)?.let { url ->
+            activeSession?.loadUri(url)
+        }
+    }
+
+    private fun extractViewUrl(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_VIEW) return null
+        val raw = intent.dataString ?: return null
+        return CoreBridge.sanitizeUrl(raw)
+    }
+
+    private fun requestVpnPermissionAndStart() {
+        val prep = VpnService.prepare(this)
+        if (prep != null) {
+            vpnConsentLauncher.launch(prep)
+        } else {
+            startVpnService()
+        }
+    }
+
+    private fun startVpnService() {
+        val svcIntent = Intent(this, ButterBusterVpnService::class.java)
+            .setAction(ButterBusterVpnService.ACTION_START)
+            .putExtra(ButterBusterVpnService.EXTRA_SYSTEM_DNS_SHIELD, systemDnsShield)
+        startService(svcIntent)
     }
 
     override fun onDestroy() {
@@ -85,12 +133,15 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ButterBusterScreen(
     initialSession: GeckoSession,
+    initialUrl: String,
     onNewSession: () -> GeckoSession,
+    onToggleSystemDns: (Boolean) -> Unit,
 ) {
     var session by remember { mutableStateOf(initialSession) }
-    var urlInput by remember { mutableStateOf("https://duckduckgo.com") }
+    var urlInput by remember { mutableStateOf(initialUrl) }
     var blockedCount by remember { mutableLongStateOf(CoreBridge.stats().totalBlocked.toLong()) }
     var showShield by remember { mutableStateOf(false) }
+    var sysDns by remember { mutableStateOf(false) }
 
     fun navigate() {
         val clean = CoreBridge.sanitizeUrl(urlInput.trim())
@@ -130,12 +181,12 @@ private fun ButterBusterScreen(
                     modifier = Modifier.fillMaxWidth().background(SurfaceBg).padding(horizontal = 8.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    Button(onClick = { CoreBridge.setRoutingMode(FfiRoutingMode.FastEncrypted) }) { Text("Fast") }
+                    Button(onClick = { CoreBridge.rotateCircuit() }) { Text("Rotate") }
                     Button(onClick = {
-                        CoreBridge.setRoutingMode(FfiRoutingMode.FastEncrypted)
-                    }) { Text("Fast") }
-                    Button(onClick = {
-                        CoreBridge.rotateCircuit()
-                    }) { Text("Rotate") }
+                        sysDns = !sysDns
+                        onToggleSystemDns(sysDns)
+                    }) { Text(if (sysDns) "DNS:All" else "DNS:App") }
                     Button(
                         onClick = {
                             CoreBridge.shredState()
