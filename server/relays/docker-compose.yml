@@ -1,0 +1,42 @@
+services:
+  socks5-tls-relay:
+    build:
+      context: .
+      dockerfile: Dockerfile.socks5-tls
+    container_name: butterbuster-relay
+    restart: unless-stopped
+    read_only: true
+    logging:
+      driver: "none"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 128m
+    cpus: "1.0"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+      - /run:rw,noexec,nosuid,size=8m
+    ports:
+      - "8443:8443"
+    volumes:
+      - ./certs/relay.crt:/run/secrets/relay.crt:ro
+      - ./certs/relay.key:/run/secrets/relay.key:ro
+
+  wireguard-hop:
+    image: lscr.io/linuxserver/wireguard:latest
+    container_name: butterbuster-wg
+    restart: unless-stopped
+    logging:
+      driver: "none"
+    cap_add:
+      - NET_ADMIN
+    sysctls:
+      - net.ipv4.conf.all.src_valid_mark=1
+      - net.ipv4.ip_forward=1
+      - net.ipv6.conf.all.disable_ipv6=1
+    ports:
+      - "51820:51820/udp"
+    tmpfs:
+      - /config:rw,noexec,nosuid,size=16m

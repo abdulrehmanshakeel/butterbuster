@@ -1,0 +1,12 @@
+FROM alpine:3.21
+
+RUN apk add --no-cache stunnel microsocks ca-certificates
+
+RUN addgroup -g 10001 -S relay && adduser -u 10001 -S -G relay relay
+
+COPY stunnel.conf /etc/stunnel/stunnel.conf
+
+USER 10001:10001
+EXPOSE 8443
+
+CMD ["sh", "-c", "microsocks -i 127.0.0.1 -p 1080 & exec stunnel /etc/stunnel/stunnel.conf"]
