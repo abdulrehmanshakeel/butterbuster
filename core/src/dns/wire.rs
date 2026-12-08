@@ -17,6 +17,14 @@ pub struct DnsAnswer {
     pub ttl_secs: u64,
 }
 
+/// Distinguishes healthy negative DNS answers (`NXDOMAIN`/`NODATA`) from upstream transport/server failures.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum DnsLookupOutcome {
+    Found(DnsAnswer),
+    NxDomain,
+    NoData,
+}
+
 const MIN_TTL_SECS: u64 = 10;
 const MAX_TTL_SECS: u64 = 3600;
 const MAX_POINTER_JUMPS: usize = 16;
@@ -52,6 +60,15 @@ pub fn build_query(domain: &str, qtype: RecordType) -> Result<Vec<u8>, CoreError
 
 /// Parses an RFC 1035 DNS response packet, extracting A/AAAA records and minimum TTL.
 pub fn parse_response(packet: &[u8]) -> Result<DnsAnswer, CoreError> {
+    match parse_response_outcome(packet)? {
+        DnsLookupOutcome::Found(ans) => Ok(ans),
+        DnsLookupOutcome::NxDomain => Err(CoreError::DnsFailed("upstream returned NXDOMAIN")),
+        DnsLookupOutcome::NoData => Err(CoreError::DnsFailed("no A or AAAA records in response")),
+    }
+}
+
+/// Parses an RFC 1035 DNS response packet while preserving healthy negative answers (`NXDOMAIN`/`NODATA`).
+pub(crate) fn parse_response_outcome(packet: &[u8]) -> Result<DnsLookupOutcome, CoreError> {
     if packet.len() < 12 {
         return Err(CoreError::InvalidDnsPacket(
             "packet shorter than 12-byte header",
@@ -65,6 +82,9 @@ pub fn parse_response(packet: &[u8]) -> Result<DnsAnswer, CoreError> {
         ));
     }
     let rcode = flags & 0x000F;
+    if rcode == 3 {
+        return Ok(DnsLookupOutcome::NxDomain);
+    }
     if rcode != 0 {
         return Err(CoreError::DnsFailed("upstream returned non-zero RCODE"));
     }
@@ -128,13 +148,13 @@ pub fn parse_response(packet: &[u8]) -> Result<DnsAnswer, CoreError> {
     }
 
     if ips.is_empty() {
-        return Err(CoreError::DnsFailed("no A or AAAA records in response"));
+        return Ok(DnsLookupOutcome::NoData);
     }
 
     let ttl_secs = min_ttl
         .unwrap_or(MIN_TTL_SECS)
         .clamp(MIN_TTL_SECS, MAX_TTL_SECS);
-    Ok(DnsAnswer { ips, ttl_secs })
+    Ok(DnsLookupOutcome::Found(DnsAnswer { ips, ttl_secs }))
 }
 
 fn skip_name(packet: &[u8], mut offset: usize) -> Result<usize, CoreError> {

@@ -50,7 +50,8 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# --- C++ / CMake / CEF / Windows Installer Artifacts (desktop/) ---
+# --- C++ / CMake / CEF / Windows Installer & Portable Runtime Artifacts (desktop/) ---
+desktop/runtime/
 build/
 **/build/
 out/

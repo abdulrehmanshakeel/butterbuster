@@ -12,7 +12,7 @@ use crate::kill_switch::KillSwitch;
 
 use cache::DnsCache;
 use doh::{BoxFuture, DohTransport, RustlsDohTransport};
-use wire::{build_query, parse_response, RecordType};
+use wire::{build_query, parse_response_outcome, DnsLookupOutcome, RecordType};
 
 /// Trait for resolving hostnames into socket addresses without touching OS UDP port 53.
 pub trait DnsResolver: Send + Sync {
@@ -76,37 +76,57 @@ impl<T: DohTransport> DohResolver<T> {
         }
     }
 
-    async fn query_doh_endpoints(&self, domain: &str) -> Result<(Vec<IpAddr>, u64), CoreError> {
+    async fn query_doh_endpoints(
+        &self,
+        domain: &str,
+    ) -> Result<(Vec<IpAddr>, u64), (CoreError, bool)> {
         let endpoints = self.endpoints.read().map(|g| g.clone()).unwrap_or_default();
         if endpoints.is_empty() {
-            return Err(CoreError::DnsFailed("no DoH endpoints configured"));
+            return Err((CoreError::DnsFailed("no DoH endpoints configured"), true));
         }
 
-        let query_a = build_query(domain, RecordType::A)?;
-        let query_aaaa = build_query(domain, RecordType::Aaaa)?;
+        let query_a = build_query(domain, RecordType::A).map_err(|e| (e, false))?;
+        let query_aaaa = build_query(domain, RecordType::Aaaa).map_err(|e| (e, false))?;
 
         for endpoint in &endpoints {
+            let mut healthy_negative = false;
+
             if let Ok(raw) = self
                 .transport
                 .exchange(endpoint, &query_a, self.doh_timeout)
                 .await
             {
-                if let Ok(ans) = parse_response(&raw) {
-                    return Ok((ans.ips, ans.ttl_secs));
+                match parse_response_outcome(&raw) {
+                    Ok(DnsLookupOutcome::Found(ans)) => return Ok((ans.ips, ans.ttl_secs)),
+                    Ok(DnsLookupOutcome::NxDomain) => {
+                        return Err((CoreError::DnsFailed("domain not found (NXDOMAIN)"), false));
+                    }
+                    Ok(DnsLookupOutcome::NoData) => healthy_negative = true,
+                    Err(_) => {}
                 }
             }
+
             if let Ok(raw) = self
                 .transport
                 .exchange(endpoint, &query_aaaa, self.doh_timeout)
                 .await
             {
-                if let Ok(ans) = parse_response(&raw) {
-                    return Ok((ans.ips, ans.ttl_secs));
+                match parse_response_outcome(&raw) {
+                    Ok(DnsLookupOutcome::Found(ans)) => return Ok((ans.ips, ans.ttl_secs)),
+                    Ok(DnsLookupOutcome::NxDomain) => {
+                        return Err((CoreError::DnsFailed("domain not found (NXDOMAIN)"), false));
+                    }
+                    Ok(DnsLookupOutcome::NoData) => healthy_negative = true,
+                    Err(_) => {}
                 }
+            }
+
+            if healthy_negative {
+                return Err((CoreError::DnsFailed("no A or AAAA records (NODATA)"), false));
             }
         }
 
-        Err(CoreError::DnsFailed("all DoH upstreams failed"))
+        Err((CoreError::DnsFailed("all DoH upstreams failed"), true))
     }
 }
 
@@ -149,9 +169,11 @@ impl<T: DohTransport + 'static> DnsResolver for DohResolver<T> {
                         .map(|ip| SocketAddr::new(ip, port))
                         .collect())
                 }
-                Err(err) => {
-                    self.kill_switch
-                        .record_upstream_failure(self.trip_on_failure);
+                Err((err, is_upstream_outage)) => {
+                    if is_upstream_outage {
+                        self.kill_switch
+                            .record_upstream_failure(self.trip_on_failure);
+                    }
                     Err(err)
                 }
             }

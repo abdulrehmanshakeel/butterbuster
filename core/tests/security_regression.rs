@@ -345,6 +345,71 @@ async fn dns_leak_suite_blocks_port_53_udp_tcp_and_enforces_doh_only() {
     assert!(cache.is_empty());
 }
 
+#[tokio::test]
+async fn healthy_doh_nxdomain_and_nodata_do_not_falsely_trip_kill_switch() {
+    struct NegativeDoh;
+    impl DohTransport for NegativeDoh {
+        fn exchange<'a>(
+            &'a self,
+            _endpoint: &'a DohEndpoint,
+            wire_query: &'a [u8],
+            _timeout: Duration,
+        ) -> BoxFuture<'a, Result<Vec<u8>, CoreError>> {
+            Box::pin(async move {
+                let q = &wire_query[12..];
+                let qtype = u16::from_be_bytes([q[q.len() - 4], q[q.len() - 3]]);
+                // Return NXDOMAIN for domains containing "nxdomain", else NODATA for A and ::1 for AAAA.
+                let is_nx = q.windows(8).any(|w| w == b"nxdomain");
+                let mut resp = Vec::with_capacity(12 + q.len() + 28);
+                if is_nx {
+                    resp.extend_from_slice(&[0, 0, 0x81, 0x83, 0, 1, 0, 0, 0, 0, 0, 0]);
+                    resp.extend_from_slice(q);
+                } else if qtype == 1 {
+                    // NOERROR with 0 answers (IPv6-only host)
+                    resp.extend_from_slice(&[0, 0, 0x81, 0x80, 0, 1, 0, 0, 0, 0, 0, 0]);
+                    resp.extend_from_slice(q);
+                } else {
+                    // NOERROR with AAAA ::1
+                    resp.extend_from_slice(&[0, 0, 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0]);
+                    resp.extend_from_slice(q);
+                    resp.extend_from_slice(&[
+                        0xC0, 0x0C, 0, 28, 0, 1, 0, 0, 0, 60, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 1,
+                    ]);
+                }
+                Ok(resp)
+            })
+        }
+    }
+
+    let cfg = base_config();
+    let cache = Arc::new(DnsCache::new(64));
+    let ks = Arc::new(KillSwitch::new());
+    let resolver = DohResolver::with_transport(
+        cfg.doh_endpoints,
+        cfg.doh_timeout,
+        true,
+        cache,
+        Arc::clone(&ks),
+        NegativeDoh,
+    );
+
+    let nx_res =
+        butterbuster_core::DnsResolver::resolve_host(&resolver, "nxdomain.test", 443).await;
+    assert!(matches!(nx_res, Err(CoreError::DnsFailed(_))));
+    assert!(
+        !ks.is_engaged(),
+        "healthy NXDOMAIN from DoH must not trip global kill switch"
+    );
+
+    let v6_res = butterbuster_core::DnsResolver::resolve_host(&resolver, "ipv6only.test", 443)
+        .await
+        .expect("NODATA on A should fall through to AAAA");
+    assert_eq!(v6_res.len(), 1);
+    assert!(v6_res[0].is_ipv6());
+    assert!(!ks.is_engaged());
+}
+
 #[test]
 fn core_cargo_enforces_minimal_release_profile_and_zero_banned_tls_bloat() {
     let manifest = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))

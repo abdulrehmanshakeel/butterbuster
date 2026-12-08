@@ -369,6 +369,20 @@ mod tests {
     }
 
     #[test]
+    fn starter_bbbl_blocks_eff_cover_your_tracks_simulation_domains() {
+        let blocker = DomainBlocker::starter().expect("starter.bbbl should decode");
+        assert_eq!(
+            blocker.check("trackersimulator.org"),
+            Some(BlockCategory::Ad)
+        );
+        assert_eq!(
+            blocker.check("eviltracker.net"),
+            Some(BlockCategory::Tracker)
+        );
+        assert_eq!(blocker.check("do-not-tracker.org"), None);
+    }
+
+    #[test]
     fn rejects_corrupt_bbbl_and_empty_replacement() {
         assert!(DomainBlocker::from_bbbl(b"BAD").is_err());
         let blocker = DomainBlocker::starter().unwrap();

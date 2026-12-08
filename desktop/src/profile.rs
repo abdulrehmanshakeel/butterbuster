@@ -264,20 +264,36 @@ fn render_user_js(proxy: SocketAddr, downloads_dir: &Path, settings: &RuntimeSet
 
     format!(
         r#"// ButterBuster ephemeral hardened profile — generated per session, shredded on exit.
+// Route 100% of external TCP + DNS through butterbuster-core SOCKS5 (remote DNS);
+// permit literal 127.0.0.1 loopback only for the authenticated ButterShield ControlServer.
 user_pref("network.proxy.type", 1);
 user_pref("network.proxy.socks", "{ip}");
 user_pref("network.proxy.socks_port", {port});
 user_pref("network.proxy.socks_version", 5);
 user_pref("network.proxy.socks_remote_dns", true);
-user_pref("network.proxy.http", "{ip}");
-user_pref("network.proxy.http_port", {port});
-user_pref("network.proxy.ssl", "{ip}");
-user_pref("network.proxy.ssl_port", {port});
-user_pref("network.proxy.no_proxies_on", "");
+user_pref("network.proxy.http", "");
+user_pref("network.proxy.http_port", 0);
+user_pref("network.proxy.ssl", "");
+user_pref("network.proxy.ssl_port", 0);
+user_pref("network.proxy.share_proxy_settings", false);
+user_pref("network.proxy.no_proxies_on", "127.0.0.1");
+user_pref("network.proxy.allow_hijacking_localhost", false);
 user_pref("network.trr.mode", 5);
+user_pref("network.http.http3.enable", false);
 user_pref("network.dns.disablePrefetch", true);
+user_pref("network.dns.disablePrefetchFromHTTPS", true);
 user_pref("network.predictor.enabled", false);
 user_pref("network.prefetch-next", false);
+user_pref("network.http.speculative-parallel-limit", 0);
+user_pref("browser.urlbar.speculativeConnect.enabled", false);
+user_pref("browser.places.speculativeConnect.enabled", false);
+user_pref("network.captive-portal-service.enabled", false);
+user_pref("network.connectivity-service.enabled", false);
+
+// Auto-enable bundled ButterShield extension (privacy_shield.js + container isolation)
+user_pref("xpinstall.signatures.required", false);
+user_pref("extensions.autoDisableScopes", 0);
+user_pref("extensions.enabledScopes", 15);
 
 // HTTPS-Only enforcement (zero background HTTP probe)
 user_pref("dom.security.https_only_mode", {https_all});
@@ -290,9 +306,12 @@ user_pref("media.peerconnection.enabled", false);
 user_pref("media.peerconnection.ice.default_address_only", true);
 user_pref("media.peerconnection.ice.no_host", true);
 user_pref("media.peerconnection.ice.proxy_only_if_behind_proxy", true);
+user_pref("media.peerconnection.ice.relay_only", true);
 user_pref("media.peerconnection.turn.disable", true);
 user_pref("media.navigator.enabled", false);
 user_pref("media.getusermedia.screensharing.enabled", false);
+user_pref("geo.enabled", false);
+user_pref("media.webspeech.synth.enabled", false);
 
 // Safe isolated download folder & zero OS Recent Docs leakage
 user_pref("browser.download.folderList", 2);
@@ -301,7 +320,7 @@ user_pref("browser.download.useDownloadDir", false);
 user_pref("browser.download.manager.addToRecentDocs", false);
 user_pref("browser.helperApps.deleteTempFileOnExit", true);
 
-// Per-tab container isolation & strict RAM-only partitioning
+// Per-tab container isolation, Enhanced Tracking Protection & RAM-only partitioning
 user_pref("privacy.userContext.enabled", true);
 user_pref("privacy.userContext.ui.enabled", true);
 user_pref("privacy.userContext.new_tab_container_on_left_click", false);
@@ -309,6 +328,14 @@ user_pref("privacy.firstparty.isolate", true);
 user_pref("privacy.partition.network_state", true);
 user_pref("network.cookie.cookieBehavior", 5);
 user_pref("network.cookie.lifetimePolicy", 2);
+user_pref("network.http.referer.XOriginTrimmingPolicy", 2);
+user_pref("privacy.trackingprotection.enabled", true);
+user_pref("privacy.trackingprotection.pbmode.enabled", true);
+user_pref("privacy.trackingprotection.socialtracking.enabled", true);
+user_pref("privacy.trackingprotection.cryptomining.enabled", true);
+user_pref("privacy.trackingprotection.fingerprinting.enabled", true);
+user_pref("privacy.query_stripping.enabled", true);
+user_pref("privacy.query_stripping.enabled.pbmode", true);
 
 // Zero disk persistence (no history, favicons, disk cache, or form autofill)
 user_pref("browser.privatebrowsing.autostart", false);
@@ -334,7 +361,7 @@ user_pref("privacy.clearOnShutdown.siteSettings", true);
 user_pref("privacy.clearOnShutdown.sessions", true);
 user_pref("privacy.clearOnShutdown.formdata", true);
 
-// Minimalist dark UI + zero telemetry
+// Minimalist dark UI, zero telemetry & strict anti-fingerprinting (WebGL, Fonts, Locale)
 user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
 user_pref("ui.systemUsesDarkTheme", 1);
 user_pref("browser.theme.content-theme", 0);
@@ -342,14 +369,28 @@ user_pref("browser.theme.toolbar-theme", 0);
 user_pref("browser.urlbar.suggest.searches", false);
 user_pref("browser.newtabpage.activity-stream.showSponsored", false);
 user_pref("browser.newtabpage.activity-stream.showSponsoredTopSites", false);
+user_pref("browser.safebrowsing.malware.enabled", false);
+user_pref("browser.safebrowsing.phishing.enabled", false);
+user_pref("browser.safebrowsing.downloads.enabled", false);
+user_pref("browser.send_pings", false);
 user_pref("datareporting.healthreport.uploadEnabled", false);
 user_pref("toolkit.telemetry.enabled", false);
 user_pref("toolkit.telemetry.unified", false);
 user_pref("app.shield.optoutstudies.enabled", false);
+user_pref("app.normandy.enabled", false);
+user_pref("app.update.auto", false);
 user_pref("browser.ping-centre.telemetry", false);
 user_pref("beacon.enabled", false);
 user_pref("dom.battery.enabled", false);
 user_pref("dom.gamepad.enabled", false);
+user_pref("webgl.enable-debug-renderer-info", false);
+user_pref("webgl.min_capability_mode", true);
+user_pref("layout.css.font-visibility.resistFingerprinting", 1);
+user_pref("layout.css.font-visibility.standard", 1);
+user_pref("layout.css.font-visibility.private", 1);
+user_pref("layout.css.font-visibility.trackingprotection", 1);
+user_pref("intl.accept_languages", "en-US, en");
+user_pref("javascript.use_us_english_locale", true);
 user_pref("privacy.resistFingerprinting", true);
 user_pref("privacy.resistFingerprinting.letterboxing", {letterbox});
 user_pref("privacy.resistFingerprinting.letterboxing.dimensions", "1200x800, 1280x720, 1400x900");
@@ -379,11 +420,10 @@ fn render_policies_json(proxy: SocketAddr, settings: &RuntimeSettings) -> String
     "Proxy": {{
       "Mode": "manual",
       "Locked": true,
-      "HTTPProxy": "{host_port}",
-      "SSLProxy": "{host_port}",
       "SOCKSProxy": "{host_port}",
       "SOCKSVersion": 5,
-      "UseProxyForDNS": true
+      "UseProxyForDNS": true,
+      "Passthrough": "127.0.0.1"
     }}
   }}
 }}

@@ -5,6 +5,10 @@ edition = "2021"
 license = "MIT"
 description = "Lightweight Windows desktop shell and lifecycle manager powered by butterbuster-core"
 
+[features]
+default = []
+tor = ["butterbuster-core/tor"]
+
 [dependencies]
 butterbuster-core = { path = "../core" }
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "sync", "time", "io-util", "net"] }

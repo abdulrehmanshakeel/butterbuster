@@ -35,12 +35,22 @@ async fn zero_disk_persistence_per_tab_isolation_and_webrtc_disable_enforced() {
             r#"user_pref("browser.cache.disk.enable", false);"#,
             r#"user_pref("browser.cache.disk.capacity", 0);"#,
             r#"user_pref("privacy.sanitize.sanitizeOnShutdown", true);"#,
-            // WebRTC + telemetry + DoH leak prevention
+            // WebRTC + telemetry + DoH + fingerprint leak prevention
             r#"user_pref("media.peerconnection.enabled", false);"#,
             r#"user_pref("media.peerconnection.ice.no_host", true);"#,
+            r#"user_pref("media.peerconnection.ice.relay_only", true);"#,
             r#"user_pref("media.peerconnection.turn.disable", true);"#,
+            r#"user_pref("geo.enabled", false);"#,
+            r#"user_pref("media.webspeech.synth.enabled", false);"#,
             r#"user_pref("network.proxy.socks_remote_dns", true);"#,
+            r#"user_pref("network.proxy.no_proxies_on", "127.0.0.1");"#,
+            r#"user_pref("network.http.http3.enable", false);"#,
+            r#"user_pref("network.captive-portal-service.enabled", false);"#,
             r#"user_pref("network.trr.mode", 5);"#,
+            r#"user_pref("extensions.autoDisableScopes", 0);"#,
+            r#"user_pref("webgl.enable-debug-renderer-info", false);"#,
+            r#"user_pref("layout.css.font-visibility.resistFingerprinting", 1);"#,
+            r#"user_pref("privacy.trackingprotection.enabled", true);"#,
             r#"user_pref("toolkit.telemetry.enabled", false);"#,
             r#"user_pref("beacon.enabled", false);"#,
         ] {
