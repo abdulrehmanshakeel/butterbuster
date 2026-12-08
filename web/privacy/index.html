@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy — ButterBuster</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">ButterBuster</a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/security.html">Security</a>
+      <a href="/terms/">Terms</a>
+      <a href="/support/">Support</a>
+    </nav>
+  </header>
+
+  <h1>Privacy Policy</h1>
+  <section class="card">
+    <h2>Zero Telemetry &amp; Zero Logs</h2>
+    <p>
+      ButterBuster does not collect, store, or transmit analytics, crash beacons, advertising IDs,
+      IP addresses, or browsing history.
+    </p>
+    <h2>On-Device Ephemeral Storage</h2>
+    <p>
+      Cookies, cache, history, and DNS caches remain in memory only and are purged when tabs or the app close.
+      Optional Bookmarks Vault data is encrypted locally using Argon2id + AES-256-GCM.
+    </p>
+    <h2>Anonymous Pro Accounts</h2>
+    <p>
+      Pro subscriptions use a 16-digit anonymous account code. Our servers store only a cryptographic SHA-256 hash
+      of the code, subscription expiry timestamp, and up to 5 device public keys — never emails or IP logs.
+    </p>
+    <h2>Android VpnService Disclosure</h2>
+    <p>
+      ButterBuster uses Android's <code>VpnService</code> strictly to route browser traffic through its local
+      fail-closed privacy engine and block IPv6/DNS leaks on-device.
+    </p>
+  </section>
+
+  <footer>
+    <span>&copy; ButterBuster</span>
+    <div>
+      <a href="/">Home</a>
+      <a href="/terms/">Terms</a>
+      <a href="/support/">Support</a>
+    </div>
+  </footer>
+</body>
+</html>

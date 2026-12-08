@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Security &amp; Reproducible Builds — ButterBuster</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">ButterBuster</a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/privacy/">Privacy</a>
+      <a href="/terms/">Terms</a>
+      <a href="/support/">Support</a>
+    </nav>
+  </header>
+
+  <h1>Security &amp; Size Transparency</h1>
+  <p>Every platform shell (Desktop &amp; Android) calls the exact same verified Rust engine (<code>butterbuster-core</code>).</p>
+
+  <section class="card">
+    <h2>Verified Binary Footprint</h2>
+    <table>
+      <thead>
+        <tr><th>Component</th><th>Release Size</th><th>CI Budget</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>butterbuster-core.exe</code></td><td>~1.44 MB</td><td>&le; 5 MB</td></tr>
+        <tr><td><code>butterbuster_ffi.dll</code></td><td>~1.44 MB</td><td>&le; 5 MB</td></tr>
+        <tr><td><code>butterbuster-desktop.exe</code></td><td>~1.56 MB</td><td>&le; 5 MB</td></tr>
+        <tr><td>Desktop UI Extension Bundle</td><td>~56 KB</td><td>&le; 100 KB</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Automated Leak &amp; Security Gates</h2>
+    <p>
+      CI enforces fail-closed Kill Switch tests (DoH, Tor, Multi-Hop, Sandbox), zero UDP/TCP port 53 DNS leaks,
+      per-tab container isolation with zero disk persistence on exit, and Ed25519 + SHA-256 signed updates.
+    </p>
+  </section>
+
+  <footer>
+    <span>&copy; ButterBuster</span>
+    <div>
+      <a href="/">Home</a>
+      <a href="/privacy/">Privacy Policy</a>
+      <a href="/terms/">Terms</a>
+      <a href="/support/">Support</a>
+    </div>
+  </footer>
+</body>
+</html>

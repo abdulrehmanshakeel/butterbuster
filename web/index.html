@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ButterBuster — Smooth Speed. Zero Trackers. True Privacy.</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">ButterBuster</a>
+    <nav>
+      <a href="/security.html">Security &amp; Size</a>
+      <a href="/privacy/">Privacy</a>
+      <a href="/terms/">Terms</a>
+      <a href="/support/">Support</a>
+    </nav>
+  </header>
+
+  <section class="hero">
+    <h1>ButterBuster — Smooth Speed. Zero Trackers. True Privacy.</h1>
+    <p>
+      A tiny, fail-closed privacy browser powered by one shared Rust core (<code>butterbuster-core</code>).
+      Zero telemetry, zero disk history after tab close, and built-in DoH, Tor, Multi-Hop, and Cloud Sandbox isolation.
+    </p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/abdulrehmanshakeel/butterbuster/releases/latest">Download Windows x64 (.exe)</a>
+      <a class="btn secondary" href="https://play.google.com/store/apps/details?id=com.butterbuster.browser">Get it on Google Play</a>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>How ButterBuster Compares</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Feature</th>
+          <th>Normal Browsers</th>
+          <th>Tor Browser</th>
+          <th>ButterBuster</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Zero Telemetry &amp; Zero Disk History</td>
+          <td>No</td>
+          <td>Partial</td>
+          <td><strong>Yes (RAM-only + Shred)</strong></td>
+        </tr>
+        <tr>
+          <td>Fail-Closed DoH &amp; WebRTC Kill Switch</td>
+          <td>No</td>
+          <td>Yes</td>
+          <td><strong>Yes (Kernel/Engine Locked)</strong></td>
+        </tr>
+        <tr>
+          <td>Browsing Speed (FastEncrypted Mode)</td>
+          <td>Fast</td>
+          <td>Slow (3-hop always)</td>
+          <td><strong>Fast + Optional Onion/Multi-Hop</strong></td>
+        </tr>
+        <tr>
+          <td>Binary / Core Footprint</td>
+          <td>150–300 MB+</td>
+          <td>~100 MB</td>
+          <td><strong>~1.5 MB Rust Core</strong></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    <span>&copy; ButterBuster · Zero cookies, zero analytics.</span>
+    <div>
+      <a href="/security.html">Security</a>
+      <a href="/privacy/">Privacy Policy</a>
+      <a href="/terms/">Terms</a>
+      <a href="/support/">Support</a>
+    </div>
+  </footer>
+</body>
+</html>
