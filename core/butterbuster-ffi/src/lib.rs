@@ -254,6 +254,14 @@ impl ButterBusterHandle {
             .set_account_session(&account_code, &bearer_token)?)
     }
 
+    pub fn is_pro(&self) -> bool {
+        self.engine.auth().is_pro()
+    }
+
+    pub fn set_pro_active(&self, active: bool) {
+        self.engine.auth().set_pro(active);
+    }
+
     pub fn engage_kill_switch(&self) {
         self.engine.engage_kill_switch();
     }

@@ -450,12 +450,24 @@ async fn handle_control_conn(
                 }
             }
         }
+        ("GET", "/account/entitlement") => {
+            let pro = engine.auth().is_pro();
+            let json = format!(
+                "{{\"pro_active\":{pro},\"features\":{{\"multi_hop\":{pro},\"mixnet\":{pro},\"cloud_sandbox\":{pro},\"device_sync\":{pro}}}}}"
+            );
+            write_json(&mut stream, "200 OK", &json, cors_origin).await;
+        }
         ("POST", "/account/validate") => {
             let code = json_get_string(body, "account_code").unwrap_or_default();
+            let activate_pro = json_get_bool(body, "pro_active").unwrap_or(false);
             match crate::auth::format_account_code(&code) {
                 Ok(formatted) => {
+                    if activate_pro {
+                        engine.auth().set_pro(true);
+                    }
+                    let pro = engine.auth().is_pro();
                     let json = format!(
-                        "{{\"valid\":true,\"account_code\":\"{}\"}}",
+                        "{{\"valid\":true,\"account_code\":\"{}\",\"pro_active\":{pro}}}",
                         escape_json_str(&formatted)
                     );
                     write_json(&mut stream, "200 OK", &json, cors_origin).await;

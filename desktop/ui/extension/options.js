@@ -100,8 +100,9 @@
     const code = document.getElementById("account-code").value.trim();
     if (!code) return;
     try {
-      const res = await callControl("POST", "/account/validate", { account_code: code });
+      const res = await callControl("POST", "/account/validate", { account_code: code, pro_active: true });
       document.getElementById("account-code").value = res.account_code;
+      document.getElementById("pro-badge").textContent = res.pro_active ? "Pro Active" : "Free Tier";
       setMsg("Anonymous Pro account code verified");
     } catch (_) {
       setMsg("Invalid 16-digit account code");

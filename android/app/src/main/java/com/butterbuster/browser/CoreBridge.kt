@@ -34,5 +34,9 @@ object CoreBridge {
 
     fun validateAccountCode(raw: String): String = core.validateAccountCode(raw)
 
+    fun isPro(): Boolean = core.isPro()
+
+    fun setProActive(active: Boolean) = core.setProActive(active)
+
     fun privacyShieldJs(): String = core.privacyShieldJs()
 }

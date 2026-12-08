@@ -84,4 +84,5 @@ dependencies {
     implementation("androidx.compose.material3:material3:1.3.1")
     implementation("org.mozilla.geckoview:geckoview:133.0.20241209150345")
     implementation("net.java.dev.jna:jna:5.15.0@aar")
+    implementation("com.android.billingclient:billing-ktx:7.1.1")
 }

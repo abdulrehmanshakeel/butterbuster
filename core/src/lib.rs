@@ -19,7 +19,9 @@ pub mod vault;
 /// Shared anti-fingerprinting & WebRTC guard script injected by both Desktop and Android shells.
 pub const PRIVACY_SHIELD_JS: &str = include_str!("../../assets/js/privacy_shield.js");
 
-pub use auth::{format_account_code, generate_account_code, validate_account_code, AuthState};
+pub use auth::{
+    format_account_code, generate_account_code, validate_account_code, AuthState, ProFeature,
+};
 pub use blocker::updater::{
     parse_filter_list, BlocklistUpdater, RustlsUpdateTransport, UpdateTransport,
 };

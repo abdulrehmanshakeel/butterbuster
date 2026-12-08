@@ -73,16 +73,42 @@ struct AuthSession {
     bearer_token: Zeroizing<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProFeature {
+    MultiHopPro,
+    Mixnet,
+    CloudSandbox,
+    FiveDeviceSync,
+}
+
 /// RAM-only anonymous account and Pro bearer-token session state.
 #[derive(Default)]
 pub struct AuthState {
     session: RwLock<Option<AuthSession>>,
+    pro_active: std::sync::atomic::AtomicBool,
 }
 
 impl AuthState {
     /// Creates an empty unauthenticated session.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn is_pro(&self) -> bool {
+        self.pro_active.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub fn set_pro(&self, active: bool) {
+        self.pro_active
+            .store(active, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn require_pro(&self, _feature: ProFeature) -> Result<(), CoreError> {
+        if self.is_pro() {
+            Ok(())
+        } else {
+            Err(CoreError::AuthError("Pro subscription required"))
+        }
     }
 
     /// Validates and stores an anonymous 16-digit account code and bearer token in RAM only.
@@ -126,6 +152,7 @@ impl AuthState {
 
     /// Zeroizes and clears the in-memory account code and bearer token.
     pub fn clear(&self) {
+        self.set_pro(false);
         if let Ok(mut guard) = self.session.write() {
             *guard = None;
         }
