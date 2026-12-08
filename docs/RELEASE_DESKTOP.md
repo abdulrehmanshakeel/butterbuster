@@ -104,3 +104,37 @@ $smokeDir = Join-Path $env:TEMP "butterbuster-install-smoke"
 & (Join-Path $smokeDir "butterbuster-desktop.exe") --help
 & (Join-Path $smokeDir "unins000.exe") /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
+
+---
+
+## 5. Cross-Platform Prep: macOS (`.dmg`) & Linux (`.AppImage` / `.deb`)
+
+[`desktop/`](../desktop) already gates Win32 Job Object APIs behind `#[cfg(windows)]` ([`desktop/src/job.rs`](../desktop/src/job.rs)), allowing clean release builds on macOS and Linux using the exact same `butterbuster-core` + `rustls` + Ed25519 auto-updater stack.
+
+### macOS Universal / Apple Silicon (`.dmg`)
+```bash
+# Build stripped release binaries for Apple Silicon & Intel
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+cargo build --release --manifest-path desktop/Cargo.toml --target aarch64-apple-darwin
+cargo build --release --manifest-path desktop/Cargo.toml --target x86_64-apple-darwin
+
+# Combine into universal Mach-O binary & package .dmg
+lipo -create \
+  desktop/target/aarch64-apple-darwin/release/butterbuster-desktop \
+  desktop/target/x86_64-apple-darwin/release/butterbuster-desktop \
+  -output dist/ButterBuster.app/Contents/MacOS/butterbuster-desktop
+hdiutil create -volname "ButterBuster" -srcfolder dist/ButterBuster.app \
+  -ov -format UDZO dist/ButterBuster-1.0.0-universal.dmg
+```
+
+### Linux (`.deb` / `.AppImage`)
+```bash
+# Build stripped release binary (x86_64-unknown-linux-gnu)
+cargo build --release --manifest-path desktop/Cargo.toml --target x86_64-unknown-linux-gnu
+
+# Option A: Debian package (.deb)
+cargo deb --manifest-path desktop/Cargo.toml --no-build
+
+# Option B: Portable AppImage
+ARCH=x86_64 appimagetool dist/ButterBuster.AppDir dist/ButterBuster-1.0.0-x86_64.AppImage
+```

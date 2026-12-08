@@ -13,6 +13,7 @@ pub mod routing;
 pub mod sandbox;
 pub mod sanitizer;
 pub mod stats;
+pub mod updater;
 pub mod vault;
 
 /// Shared anti-fingerprinting & WebRTC guard script injected by both Desktop and Android shells.
@@ -44,4 +45,8 @@ pub use sandbox::{
 };
 pub use sanitizer::{sanitize_url, sanitize_url_string, SanitizeResult};
 pub use stats::{RuntimeCounters, RuntimeStats};
+pub use updater::{
+    fetch_and_verify_update, verify_manifest_signature, verify_payload_sha256, UpdateCheckResult,
+    UpdateManifest, DEFAULT_UPDATE_PUBKEY,
+};
 pub use vault::{open_vault, seal_vault};

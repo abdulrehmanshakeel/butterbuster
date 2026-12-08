@@ -81,5 +81,20 @@
     }
   });
 
+  document.getElementById("check-updates").addEventListener("click", async () => {
+    const statusEl = document.getElementById("update-status");
+    try {
+      statusEl.textContent = "Checking signed manifest via DoH + rustls...";
+      const res = await callControl("POST", "/update/check", {});
+      if (res.update_available) {
+        statusEl.textContent = `Verified update v${res.version} available (${res.sha256.slice(0, 12)}...)`;
+      } else {
+        statusEl.textContent = `Up to date (v${res.version}, Ed25519 verified)`;
+      }
+    } catch (_) {
+      statusEl.textContent = "Update check failed or signature rejected";
+    }
+  });
+
   loadSettings();
 })();

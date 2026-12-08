@@ -412,6 +412,44 @@ async fn handle_control_conn(
             let json = format!("{{\"sessions\":{arr}}}");
             write_json(&mut stream, "200 OK", &json, cors_origin).await;
         }
+        ("POST", "/update/check") => {
+            let manifest_url = json_get_string(body, "manifest_url")
+                .unwrap_or_else(|| "https://releases.butterbuster.net/latest.json".into());
+            let sig_url =
+                json_get_string(body, "sig_url").unwrap_or_else(|| format!("{manifest_url}.sig"));
+            let current_ver = json_get_string(body, "current_version")
+                .unwrap_or_else(|| env!("CARGO_PKG_VERSION").into());
+            match engine
+                .check_for_updates(
+                    manifest_url.trim(),
+                    sig_url.trim(),
+                    &crate::updater::DEFAULT_UPDATE_PUBKEY,
+                    current_ver.trim(),
+                )
+                .await
+            {
+                Ok(res) => {
+                    let json = format!(
+                        "{{\"update_available\":{},\"version\":\"{}\",\"url\":\"{}\",\"sha256\":\"{}\",\"notes\":\"{}\"}}",
+                        res.update_available,
+                        escape_json_str(&res.manifest.version),
+                        escape_json_str(&res.manifest.url),
+                        escape_json_str(&res.manifest.sha256),
+                        escape_json_str(&res.manifest.notes),
+                    );
+                    write_json(&mut stream, "200 OK", &json, cors_origin).await;
+                }
+                Err(_) => {
+                    write_json(
+                        &mut stream,
+                        "400 Bad Request",
+                        r#"{"error":"update_check_failed"}"#,
+                        cors_origin,
+                    )
+                    .await;
+                }
+            }
+        }
         _ => {
             write_json(
                 &mut stream,

@@ -326,6 +326,33 @@ impl ButterBusterEngine {
         self.blocker.domain_count()
     }
 
+    /// Fetches and Ed25519-verifies an update manifest over DoH + rustls (zero machine IDs).
+    pub async fn check_for_updates(
+        &self,
+        manifest_url: &str,
+        sig_url: &str,
+        pubkey_bytes: &[u8; 32],
+        current_version: &str,
+    ) -> Result<crate::updater::UpdateCheckResult, CoreError> {
+        let custom = self.update_transport.read().ok().and_then(|g| g.clone());
+        let transport: Arc<dyn UpdateTransport> = custom.unwrap_or_else(|| {
+            Arc::new(RustlsUpdateTransport::new(
+                Arc::clone(&self.resolver),
+                Arc::clone(&self.kill_switch),
+            ))
+        });
+        crate::updater::fetch_and_verify_update(
+            transport.as_ref(),
+            &self.kill_switch,
+            manifest_url,
+            sig_url,
+            pubkey_bytes,
+            current_version,
+            Duration::from_secs(10),
+        )
+        .await
+    }
+
     pub async fn create_sandbox(
         &self,
         raw_url: &str,
