@@ -207,7 +207,8 @@ function Resolve-DownloadLibreWolf([string]$DownloadCacheDir, [string]$ExpectedS
         }
         Write-Host "Verified pinned SHA-256: $actualHash"
     } elseif ($shaAsset) {
-        $shaText = (Invoke-WebRequest -Uri $shaAsset.url -UseBasicParsing).Content
+        $rawContent = (Invoke-WebRequest -Uri $shaAsset.url -UseBasicParsing).Content
+        $shaText = if ($rawContent -is [byte[]]) { [System.Text.Encoding]::UTF8.GetString($rawContent) } else { [string]$rawContent }
         if ($shaText -notmatch $actualHash) {
             throw "SHA-256 mismatch against release .sha256sum! Got $actualHash"
         }
